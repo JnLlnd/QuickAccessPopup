@@ -32880,7 +32880,7 @@ FAVORITE TYPES REPLACED
 	__New()
 	;---------------------------------------------------------
 	{
-		saFavoriteTypes := StrSplit("Folder|Document|Application|Special|URL|FTP|QAP|Menu|Group|X|K|B|Snippet|External|Text|WindowsApp|QCE", "|")
+		saFavoriteTypes := StrSplit("Folder|Document|Application|Special|URL|FTP|QAP|Menu|Group|Task|X|K|B|Snippet|External|Text|WindowsApp|QCE", "|")
 		saFavoriteTypesLabelsNoAmpersand := StrSplit(o_L["DialogFavoriteTypesLabels"], "|")
 		saFavoriteTypesLabels := StrSplit(o_L.InsertAmpersandInString(o_L["DialogFavoriteTypesLabels"]), "|") ; insert ampersands in string
 		saFavoriteTypesShortNames := StrSplit(o_L["DialogFavoriteTypesShortNames"], "|")
@@ -33684,8 +33684,8 @@ class Container
 		, blnCheckDuplicates := false, blnMenuEditable := false, blnIsDynamicMenu := false, blnIsAdaptiveMenu := false)
 	;---------------------------------------------------------
 	{
-		; strType: "Menu", "Group", "External" or "Search"
-		; "Menu", "External" and "Search" can include any type of favorite and submenus, "Group" can contain only some favorite types and no submenu
+		; strType: "Menu", "Group", "External", "Task" or "Search"
+		; "Menu", "External", "Task" and "Search" can include any type of favorite and submenus, "Group" can contain only some favorite types and no submenu
 		this.AA.strMenuType := strType
 		this.AA.intMenuAutoSort := intAutoSort
 		this.AA.blnDoubleAmpersands := blnDoubleAmpersands ; when building menu, replace "&" with "&&" in some dynamic menus
@@ -33910,7 +33910,7 @@ class Container
 				return "EOM" ; end of menu
 			}
 			
-			else if InStr("|Menu|Group|External", "|" . saThisFavorite[1], true) ; begin a submenu / case sensitive because type X is included in External ...
+			else if InStr("|Menu|Group|External|Task", "|" . saThisFavorite[1], true) ; begin a submenu / case sensitive because type X is included in External ...
 			{
 				if (saThisFavorite[1] = "External")
 				{
@@ -33931,10 +33931,10 @@ class Container
 				
 				if (oNewSubMenu.AA.strMenuType = "Group")
 					oNewSubMenu.AA.strFavoriteGroupSettings := saThisFavorite[11]
-				else if InStr("Menu|External", oNewSubMenu.AA.strMenuType)
+				else if InStr("Menu|External|Task", oNewSubMenu.AA.strMenuType)
 					oNewSubMenu.AA.intMenuAutoSort := saThisFavorite[11] ; intMenuAutoSort
 				
-				if InStr("Menu|External|Group", oNewSubMenu.AA.strMenuType)
+				if InStr("Menu|External|Group|Task", oNewSubMenu.AA.strMenuType)
 					oNewSubMenu.AA.blnReopenAfterLaunchingItem := saThisFavorite[37] ; intMenuAutoSort
 				
 				strResult := oNewSubMenu.LoadFavoritesFromIniFile(false, false, blnDoNotLoadExternal) ; RECURSIVE, 2nd param false not external root, 3rd param false non entry menu
@@ -34358,7 +34358,7 @@ class Container
 				aaThisFavorite.oGroupSubmenu.BuildMenu(blnMenuShortcutAlreadyInserted, blnInitOrManualRefresh, blnDoNotCountItemsNow) ; RECURSIVE - one level only
 				o_Containers.AA[aaThisFavorite.oGroupSubmenu.AA.strMenuPath] := aaThisFavorite.oGroupSubmenu ; referred when opening content of the group submenu
 			}
-			if InStr("Menu|External", aaThisFavorite.strFavoriteType, true)
+			if InStr("Menu|External|Task", aaThisFavorite.strFavoriteType, true)
 				or (aaThisFavorite.intFavoriteFolderLiveLevels and LiveFolderHasContent(this.SA[A_Index]))
 					and !(g_intNbLiveFolderItems > g_intNbLiveFolderItemsMax)
 			{
@@ -35827,7 +35827,7 @@ class Container
 		IsContainer()
 		;---------------------------------------------------------
 		{
-			return InStr("|Menu|Group|External", "|" . this.AA.strFavoriteType, true) ; does not include LiveFolder
+			return InStr("|Menu|Group|External|Task", "|" . this.AA.strFavoriteType, true) ; does not include LiveFolder
 		}
 		;---------------------------------------------------------
 		
