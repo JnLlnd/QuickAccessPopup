@@ -7245,6 +7245,14 @@ o_Settings.ReadIniOption("MenuPopup", "blnOpenMenuOnTaskbar", "OpenMenuOnTaskbar
 o_Settings.ReadIniOption("MenuAdvanced", "intClipboardMaxSize", "ClipboardMaxSize", 10000, "MenuAdvanced", "f_lblClipboardMaxSize|f_lblClipboardMaxSizeDefault|f_intClipboardMaxSize") ; default 10000 chars ; g_intClipboardMaxSize
 o_Settings.ReadIniOption("MenuAdvanced", "blnShowAdvancedSettingsMenusItems", "ShowAdvancedSettingsMenusItems", 0, "MenuAdvanced", "f_blnShowAdvancedSettingsMenusItems")
 o_Settings.ReadIniOption("MenuAdvanced", "intMovePointerAfterHotkeyKeyboard", "MovePointerAfterHotkeyKeyboard", 1, "MenuAdvanced") ; move pointer if value > 0, also duration in ms of pause before showing the menu; #### add visible field if required
+/*
+o_L["OptionsTasksAddDate"] := "Add date to menu labels"
+o_L["OptionsTasksAddTime"] := "Add time to menu labels"
+o_L["OptionsTasksHideCompleted"] := "Hide completed tasks in menus"
+*/
+o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddDate", "TasksAddDate", 1, "MenuAdvanced")
+o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddTime", "TasksAddTime", 1, "MenuAdvanced")
+o_Settings.ReadIniOption("MenuAdvanced", "blnTasksHideCompleted", "HideCompleted", 1, "MenuAdvanced")
 
 ; Group AdvancedLaunch
 o_Settings.ReadIniOption("LaunchAdvanced", "blnRunAsAdmin", "RunAsAdmin", 0, "AdvancedLaunch", "f_lblOptionsLaunchAdvancedQAPTitle|f_blnRunAsAdmin|f_picRunAsAdmin") ; default false, if true reload QAP as admin ; g_blnRunAsAdmin
@@ -33716,7 +33724,8 @@ class Container
 				
 				; load the submenu
 				; Container(strType, strContainerName, intAutoSort, oParentMenu, strAction, blnDoubleAmpersands, blnCheckDuplicates, blnMenuEditable, blnIsDynamicMenu, blnIsAdaptiveMenu)
-				oNewSubMenu := new Container(saThisFavorite[1], saThisFavorite[2], (saThisFavorite[1] = "Group" ? "" : saThisFavorite[11]), this, , , true, true, false, saThisFavorite[8], saThisFavorite[39])
+				oNewSubMenu := new Container(saThisFavorite[1], saThisFavorite[2], (saThisFavorite[1] = "Group" ? "" : saThisFavorite[11])
+					, this, , , true, true, false, saThisFavorite[8], saThisFavorite[39])
 				
 				if (oNewSubMenu.AA.strMenuType = "Group")
 					oNewSubMenu.AA.strFavoriteGroupSettings := saThisFavorite[11]
@@ -34081,8 +34090,9 @@ class Container
 				; update status according to current date-time (before start date is upcoming, else in progress)
 				if (!StrLen(aaThisFavorite.strTaskStatus) or !InStr("Abandoned|Done|", aaThisFavorite.strTaskStatus . "|"))
 					aaThisFavorite.strTaskStatus := (A_Now < aaThisFavorite.strTaskStartDate ? "Upcoming" : "InProgress")
-				if (aaThisFavorite.strTaskStatus <> "Upcoming" and aaThisFavorite.strTaskStatus <> "InProgress")
-					continue ; skip tasks that are not upcoming or in progress
+				if (o_Settings.MenuAdvanced.blnTasksHideCompleted.IniValue
+					and (aaThisFavorite.strTaskStatus <> "Upcoming" and aaThisFavorite.strTaskStatus <> "InProgress"))
+					continue ; skip comppleted and abandoned tasks
 			}
 
 			if (aaThisFavorite.oParentMenu.AA.blnIsAdaptiveMenu
@@ -34121,10 +34131,20 @@ class Container
 			if (aaThisFavorite.strFavoriteType = "Group")
 				strMenuItemLabel .= " " . g_strGroupIndicatorPrefix . aaThisFavorite.oSubmenu.ContainerCount() . g_strGroupIndicatorSuffix
 			
-			if (aaThisFavorite.strFavoriteType = "Task")
+
+			if (aaThisFavorite.strFavoriteType = "Task" and StrLen(aaThisFavorite.strTaskStartDate))
 			{
-				FormatTime, strShortDate, % aaThisFavorite.strTaskStartDate, d MMM
-				strMenuItemLabel .= " " . Chr(0x2192) . " " . strShortDate
+				strTaskDateTime := ""
+				if (o_Settings.MenuAdvanced.blnTasksAddDate.IniValue)
+					; ShortDate (locale short date) cannot be combined with other formats, so time is formatted separately
+					FormatTime, strTaskDateTime, % aaThisFavorite.strTaskStartDate, ShortDate
+				if (o_Settings.MenuAdvanced.blnTasksAddTime.IniValue)
+				{
+					FormatTime, strTaskTime, % aaThisFavorite.strTaskStartDate, Time ; locale short time
+					strTaskDateTime .= (StrLen(strTaskDateTime) ? " " : "") . strTaskTime
+				}
+				if StrLen(strTaskDateTime)
+					strMenuItemLabel .= " " . Chr(0x2192) . " " . strTaskDateTime
 			}
 			
 			if StrLen(aaThisFavorite.strFavoriteShortcut) or StrLen(aaThisFavorite.strFavoriteHotstring)
@@ -34295,10 +34315,10 @@ class Container
 			
 			blnFlagNextItemHasColumnBreak := false ; reset before next item
 		}
-		
-		if (this.AA.blnMenuEditable and o_Settings.Menu.blnAddCustomizeThisMenu.IniValue)
+
+		if ((this.AA.blnMenuEditable and o_Settings.Menu.blnAddCustomizeThisMenu.IniValue)
+			or this.AA.strMenuType = "Task")
 			this.AddCustomizeThisMenu()
-			
 		if ((!IsObject(this.AA.oParentMenu) or HasShortcut(this.AA.strMenuShortcut) or StrLen(this.AA.strMenuHotstring) or this.AA.blnReopenAfterLaunchingItem)
 			and o_Settings.Menu.blnAddCloseToDynamicMenus.IniValue ; blnAddCloseToDynamicMenus is now not only for dynamic menus
 			and SubStr(this.AA.strMenuPath, 1, 7) <> "menuBar")
@@ -34592,7 +34612,13 @@ class Container
 	;-------------------------------------------------------------
 	{
 		Menu, % this.AA.strMenuPath, Add
-		this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+		if (this.AA.strMenuType = "Task")
+		{
+			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+		}
+		else
+			this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromEditThisMenu", "iconEditFavorite")
 	}
 	;-------------------------------------------------------------
 	
@@ -34600,12 +34626,9 @@ class Container
 	AddCloseMenu()
 	;-------------------------------------------------------------
 	{
-		if (o_Settings.Menu.blnAddCloseToDynamicMenus.IniValue)
-		{
-			if !(this.AA.blnMenuEditable and o_Settings.Menu.blnAddCustomizeThisMenu.IniValue) ; do not add separator if already done for Edit this menu
-				Menu, % this.AA.strMenuPath, Add
-			this.AddMenuIcon(o_L["MenuCloseThisMenu"], "DoNothing", "iconClose")
-		}
+		if (this.AA.strMenuType = "Task" or (this.AA.blnMenuEditable and o_Settings.Menu.blnAddCustomizeThisMenu.IniValue))
+			Menu, % this.AA.strMenuPath, Add
+		this.AddMenuIcon(o_L["MenuCloseThisMenu"], "DoNothing", "iconClose")
 	}
 	;-------------------------------------------------------------
 	
