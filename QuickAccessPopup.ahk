@@ -32944,231 +32944,6 @@ FAVORITE TYPES REPLACED
 		;-----------------------------------------------------
 	}
 	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Folder
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Document
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Application
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Special
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class URL
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class FTP
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class QAP
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Menu
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Group
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class X
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class K
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class B
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Snippet
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class External
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class Text
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
-	;---------------------------------------------------------
-	class WindowsApp
-	;---------------------------------------------------------
-	{
-		;-----------------------------------------------------
-		__New()
-		;-----------------------------------------------------
-		{
-		}
-		;-----------------------------------------------------
-		
-	}
-	;---------------------------------------------------------
-
 }
 ;-------------------------------------------------------------
 
@@ -33681,7 +33456,8 @@ class Container
 
 	;---------------------------------------------------------
 	__New(strType, strContainerName, intAutoSort := 0, oParentMenu := "", strAction := "init", blnDoubleAmpersands := false
-		, blnCheckDuplicates := false, blnMenuEditable := false, blnIsDynamicMenu := false, blnIsAdaptiveMenu := false)
+		, blnCheckDuplicates := false, blnMenuEditable := false, blnIsDynamicMenu := false, blnIsAdaptiveMenu := false
+		, strTaskProperties := "")
 	;---------------------------------------------------------
 	{
 		; strType: "Menu", "Group", "External", "Task" or "Search"
@@ -33694,6 +33470,19 @@ class Container
 		this.AA.blnIsAdaptiveMenu := blnIsAdaptiveMenu ; conditions may apply
 		this.AA.blnIsDynamicMenu := blnIsDynamicMenu ; default size from Options, for menus under Main the value will be updated according to strFavoriteArguments when building menu
 		this.AA.intMenuIconsSize := o_Settings.MenuIcons.intIconSize.IniValue ; default size from Options, for menus under Main the value will be updated according to strFavoriteArguments when building menu
+		; task properties sub-values (fixed order, future values added at the end): start date | due date | status | category | end date
+		; dates in AHK format YYYYMMDDHH24MISS; "|" is encoded as g_strEscapePipe in the ini file and refused in values when editing
+		saTaskProperties := StrSplit(UnEscapePipes(strTaskProperties), "|")
+		if (this.AA.strMenuType = "Task")
+		{
+			this.AA.strTaskStartDate := saTaskProperties[1]
+			this.AA.strTaskDueDate := saTaskProperties[2]
+			this.AA.strTaskStatus := saTaskProperties[3]
+			if (!StrLen(this.AA.strTaskStatus) or !InStr("Abandoned|Done|", this.AA.strTaskStatus . "|"))
+				this.AA.strTaskStatus := (A_Now < this.AA.strTaskStartDate ? "Upcoming" : "InProgress")
+			this.AA.strTaskCategory := saTaskProperties[4]
+			this.AA.strTaskEndDate := saTaskProperties[5]
+		}
 		
 		if (oParentMenu)
 		{
@@ -33788,7 +33577,7 @@ class Container
 			; 25 strFavoriteDateModified, 26 intFavoriteUsageDb, 27 blnFavoriteFolderLiveHideIcons, 28 intFavoriteFolderLiveShowHiddenSystem,
 			; 29 blnFavoriteFolderLiveHideExtensions, 30 intFavoriteOpenSubFolder, 31 blnFavoriteFolderLiveRefreshManual, 32 strFavoriteGroupRestoreOptions
 			; 33 intFavoriteFolderLiveIconsSize, 34 blnFavoriteFolderLiveExcludeFolders, 35 blnFavoriteDebug, 36 blnFavoriteAutoExec
-			; 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions
+			; 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions, 39 strTaskProperties
 
 	;---------------------------------------------------------
 	{
@@ -33927,7 +33716,7 @@ class Container
 				
 				; load the submenu
 				; Container(strType, strContainerName, intAutoSort, oParentMenu, strAction, blnDoubleAmpersands, blnCheckDuplicates, blnMenuEditable, blnIsDynamicMenu, blnIsAdaptiveMenu)
-				oNewSubMenu := new Container(saThisFavorite[1], saThisFavorite[2], (saThisFavorite[1] = "Group" ? "" : saThisFavorite[11]), this, , , true, true, false, saThisFavorite[8])
+				oNewSubMenu := new Container(saThisFavorite[1], saThisFavorite[2], (saThisFavorite[1] = "Group" ? "" : saThisFavorite[11]), this, , , true, true, false, saThisFavorite[8], saThisFavorite[39])
 				
 				if (oNewSubMenu.AA.strMenuType = "Group")
 					oNewSubMenu.AA.strFavoriteGroupSettings := saThisFavorite[11]
@@ -34227,7 +34016,7 @@ class Container
 				else ; it is a layout
 				{
 					saThisFavorite[4] := "iconGroup" ; FavoriteIconResource
-					saThisFavorite[3] := strLayoutMenuName . xmlItemAttributes.name ; FavoriteLocation
+				saThisFavorite[3] := strLayoutMenuName . xmlItemAttributes.name ; FavoriteLocation
 				}
 				saThisFavorite[1] := (blnItemIsMenu ? "Menu" : "OpenDOpusLayout") ; FavoriteType
 			}
@@ -34286,7 +34075,16 @@ class Container
 			; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1)
 			if (aaThisFavorite.intFavoriteDisabled = 1) ; continue if hidden
 				continue ; skip the rest of the loop
-				
+
+			if (aaThisFavorite.strFavoriteType = "Task")
+			{
+				; update status according to current date-time (before start date is upcoming, else in progress)
+				if (!StrLen(aaThisFavorite.strTaskStatus) or !InStr("Abandoned|Done|", aaThisFavorite.strTaskStatus . "|"))
+					aaThisFavorite.strTaskStatus := (A_Now < aaThisFavorite.strTaskStartDate ? "Upcoming" : "InProgress")
+				if (aaThisFavorite.strTaskStatus <> "Upcoming" and aaThisFavorite.strTaskStatus <> "InProgress")
+					continue ; skip tasks that are not upcoming or in progress
+			}
+
 			if (aaThisFavorite.oParentMenu.AA.blnIsAdaptiveMenu
 				and (StrLen(aaThisFavorite.strAdaptiveMenuConditions)
 					and (!MeetConditions(aaThisFavorite.strAdaptiveMenuConditions) ; conditions not met for apps, skip this favorite
@@ -34322,6 +34120,12 @@ class Container
 			
 			if (aaThisFavorite.strFavoriteType = "Group")
 				strMenuItemLabel .= " " . g_strGroupIndicatorPrefix . aaThisFavorite.oSubmenu.ContainerCount() . g_strGroupIndicatorSuffix
+			
+			if (aaThisFavorite.strFavoriteType = "Task")
+			{
+				FormatTime, strShortDate, % aaThisFavorite.strTaskStartDate, d MMM
+				strMenuItemLabel .= " " . Chr(0x2192) . " " . strShortDate
+			}
 			
 			if StrLen(aaThisFavorite.strFavoriteShortcut) or StrLen(aaThisFavorite.strFavoriteHotstring)
 				strMenuItemLabel .= MenuNameReminder(aaThisFavorite.strFavoriteShortcut, GetHotstringTrigger(aaThisFavorite.strFavoriteHotstring))
@@ -35686,7 +35490,7 @@ class Container
 			; 24 strFavoriteDateCreated, 25 strFavoriteDateModified, 26 intFavoriteUsageDb, 27 blnFavoriteFolderLiveHideIcons,
 			; 28 intFavoriteFolderLiveShowHiddenSystem, 29 blnFavoriteFolderLiveHideExtensions, 30 intFavoriteOpenSubFolder,
 			; 31 blnFavoriteFolderLiveRefreshManual, 32 strFavoriteGroupRestoreOptions, 33 intFavoriteFolderLiveIconsSize, 34 blnFavoriteFolderLiveExcludeFolders
-			; 35 blnFavoriteDebug, 36 blnFavoriteAutoExec, 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions
+			; 35 blnFavoriteDebug, 36 blnFavoriteAutoExec, 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions, 39 strTaskProperties
 			
 			this.AA.oParentMenu := oParentMenu
 			
@@ -35790,6 +35594,19 @@ class Container
 			this.InsertItemValue("blnFavoriteAutoExec", saFavorite[36]) ; boolean, launch favorite or group at startup
 			this.InsertItemValue("blnReopenAfterLaunchingItem", saFavorite[37]) ; boolean, reopen this menu after launching items
 			this.InsertItemValue("strAdaptiveMenuConditions", UnEscapePipes(saFavorite[38])) ; string, list of conditions for an adaptive menu
+			if (saFavorite[1] = "Task")
+			{
+				; task properties sub-values (fixed order, future values added at the end): start date | due date | status | category | end date
+				; dates in AHK format YYYYMMDDHH24MISS; "|" is encoded as g_strEscapePipe in the ini file and refused in values when editing
+				saTaskProperties := StrSplit(UnEscapePipes(saFavorite[39]), "|")
+				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
+				this.InsertItemValue("strTaskDueDate", saTaskProperties[2])
+				this.InsertItemValue("strTaskStatus", saTaskProperties[3])
+				if (!StrLen(this.AA.strTaskStatus) or !InStr("Abandoned|Done|", this.AA.strTaskStatus . "|"))
+					this.InsertItemValue("strTaskStatus", (A_Now < this.AA.strTaskStartDate ? "Upcoming" : "InProgress"))
+				this.InsertItemValue("strTaskCategory", saTaskProperties[4])
+				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
+			}
 			
 			if (!StrLen(this.AA.strFavoriteIconResource) or this.AA.strFavoriteIconResource = "iconUnknown")
 			; get icon if not in ini file (occurs at first run wen loading default menu - or if error occured earlier)
