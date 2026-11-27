@@ -5832,7 +5832,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.4.4
+;@Ahk2Exe-SetVersion 12.4.9.1
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -5901,10 +5901,10 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.4.4" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
-global g_strCurrentBranch := "prod" ; "prod", "beta" or "alpha", always lowercase for filename
+global g_strCurrentVersion := "12.4.9.1" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
-global g_strJLiconsVersion := "1.6.5"
+global g_strJLiconsVersion := "1.7"
 
 ;---------------------------------
 ; Init class for JLicons
@@ -7245,14 +7245,16 @@ o_Settings.ReadIniOption("MenuPopup", "blnOpenMenuOnTaskbar", "OpenMenuOnTaskbar
 o_Settings.ReadIniOption("MenuAdvanced", "intClipboardMaxSize", "ClipboardMaxSize", 10000, "MenuAdvanced", "f_lblClipboardMaxSize|f_lblClipboardMaxSizeDefault|f_intClipboardMaxSize") ; default 10000 chars ; g_intClipboardMaxSize
 o_Settings.ReadIniOption("MenuAdvanced", "blnShowAdvancedSettingsMenusItems", "ShowAdvancedSettingsMenusItems", 0, "MenuAdvanced", "f_blnShowAdvancedSettingsMenusItems")
 o_Settings.ReadIniOption("MenuAdvanced", "intMovePointerAfterHotkeyKeyboard", "MovePointerAfterHotkeyKeyboard", 1, "MenuAdvanced") ; move pointer if value > 0, also duration in ms of pause before showing the menu; #### add visible field if required
-/*
+/* Keep for Options gui
 o_L["OptionsTasksAddDate"] := "Add date to menu labels"
-o_L["OptionsTasksAddTime"] := "Add time to menu labels"
+o_L["OptionsTasksAddBothDates"] := "Add start and due dates to menu labels" *** disable if AddDate are disabled
+o_L["OptionsTasksAddTime"] := "Add time to menu labels" *** diusable if AddDate is disabled
 o_L["OptionsTasksHideCompleted"] := "Hide completed tasks in menus"
 */
 o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddDate", "TasksAddDate", 1, "MenuAdvanced")
-o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddTime", "TasksAddTime", 1, "MenuAdvanced")
-o_Settings.ReadIniOption("MenuAdvanced", "blnTasksHideCompleted", "HideCompleted", 1, "MenuAdvanced")
+o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddTime", "TasksAddTime", 0, "MenuAdvanced")
+o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddBothDates", "TasksAddBothDates", 0, "MenuAdvanced")
+o_Settings.ReadIniOption("MenuAdvanced", "blnTasksHideCompleted", "TasksHideCompleted", 1, "MenuAdvanced")
 
 ; Group AdvancedLaunch
 o_Settings.ReadIniOption("LaunchAdvanced", "blnRunAsAdmin", "RunAsAdmin", 0, "AdvancedLaunch", "f_lblOptionsLaunchAdvancedQAPTitle|f_blnRunAsAdmin|f_picRunAsAdmin") ; default false, if true reload QAP as admin ; g_blnRunAsAdmin
@@ -13675,10 +13677,10 @@ if (g_blnUseColors)
 
 Gui, 2:Add, Text, x10 y+20, % o_L["DialogAdd"] . ":"
 
-; Folder|Document|Application|Special|URL|FTP|QAP|QCE|Menu|Group|X|K|B|Snippet|Text
+; Folder|Document|Application|Special|URL|FTP|QAP|QCE|Menu|Group|Task|X|K|B|Snippet|Text
 ; g_strAddFavIconsTypes: "icon type, favorite type", empty items are used for icons spacing
 g_strAddFavIconsTypes := "iconFolder;Folder|iconSpecialFolders;Special||iconDocuments;Document|iconApplication;Application|iconDesktop;WindowsApp|"
-	. g_strURLIconFileIndex . ";URL|iconFTP;FTP||iconPaste;Snippet||iconQAP;QAP|iconClipboardCheck;QCE||iconSubmenu;Menu|iconNetwork;External|iconGroup;Group||iconTextDocument;Text"
+	. g_strURLIconFileIndex . ";URL|iconFTP;FTP||iconPaste;Snippet||iconQAP;QAP|iconClipboardCheck;QCE||iconSubmenu;Menu|iconNetwork;External|iconGroup;Group|iconTask;Task||iconTextDocument;Text"
 
 intMaxTypeWidht := 0
 loop, Parse, g_strAddFavIconsTypes, |
@@ -19295,7 +19297,8 @@ if (blnItemIsMenu)
 	MsgBox, 52, % L(o_L["DialogFavoriteRemoveTitle"], g_strAppNameText)
 		, % L((o_EditedFavorite.AA.strFavoriteType = "Menu" ? o_L["DialogFavoriteRemovePrompt"]
 			: (o_EditedFavorite.AA.strFavoriteType = "External" ? o_L["DialogFavoriteRemoveExternalPrompt"]
-			: o_L["DialogFavoriteRemoveGroupPrompt"])), o_EditedFavorite.AA.oSubmenu.AA.strMenuPath)
+			: (o_EditedFavorite.AA.strFavoriteType = "Group" ? o_L["DialogFavoriteRemoveGroupPrompt"]
+			: o_L["DialogFavoriteRemoveTaskPrompt"]))), o_EditedFavorite.AA.oSubmenu.AA.strMenuPath)
 	IfMsgBox, No
 	{
 		if (A_ThisLabel = "GuiRemoveOneFavorite")
@@ -27966,6 +27969,27 @@ UnEscapePipes(str)
 
 
 ;------------------------------------------------------------
+UpdateTaskStatus(strStatus, strStartDate, strDueDate)
+; return the task status according to current date-time; keep Abandoned or Done status unchanged
+; dates in AHK format YYYYMMDDHH24MISS, start or due date can be empty
+; - Overdue if due date is passed
+; - Upcoming if start date is not reached yet
+; - else InProgress (also when both dates are empty)
+;------------------------------------------------------------
+{
+	if StrLen(strStatus) and InStr("Abandoned|Done|", strStatus . "|")
+		return strStatus
+
+	if StrLen(strDueDate) and (A_Now > strDueDate)
+		return "Overdue"
+	if StrLen(strStartDate) and (A_Now < strStartDate)
+		return "Upcoming"
+	return "InProgress"
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 EscapeVarNames(str)
 ; escape user variables {{...} and environment variables %%...%
 ;------------------------------------------------------------
@@ -30798,6 +30822,8 @@ class JLicons
 			. "|iconQCE|iconQCEadmin|iconQCEadminBeta|iconQCEadminDev|iconQCEbeta"
 			. "|iconQCEdev|iconQuickLaunch|iconClock|iconClipboardCheck|iconClipboardItem"
 			. "|iconRecycle|iconScreenCheck|iconCheckGreen|iconSearch|iconNotebook"
+			. "|iconTaskMenuTaskCompleted|iconTaskMenuEditTask|iconTaskStatusOverdue|iconTaskStatusAbandoned|iconTaskStatusDone"
+			. "|iconTaskStatusInprogress|iconTaskStatusUpcoming|iconTask"
 
 		; EXAMPLE
 		; JLicons.AA["iconAbout"] -> "file,2"
@@ -33486,8 +33512,7 @@ class Container
 			this.AA.strTaskStartDate := saTaskProperties[1]
 			this.AA.strTaskDueDate := saTaskProperties[2]
 			this.AA.strTaskStatus := saTaskProperties[3]
-			if (!StrLen(this.AA.strTaskStatus) or !InStr("Abandoned|Done|", this.AA.strTaskStatus . "|"))
-				this.AA.strTaskStatus := (A_Now < this.AA.strTaskStartDate ? "Upcoming" : "InProgress")
+			this.AA.strTaskStatus := UpdateTaskStatus(this.AA.strTaskStatus, this.AA.strTaskStartDate, this.AA.strTaskDueDate)
 			this.AA.strTaskCategory := saTaskProperties[4]
 			this.AA.strTaskEndDate := saTaskProperties[5]
 		}
@@ -34080,18 +34105,17 @@ class Container
 		Loop, % this.SA.MaxIndex()
 		{
 			aaThisFavorite := this.SA[A_Index].AA
-			
+
 			; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1)
 			if (aaThisFavorite.intFavoriteDisabled = 1) ; continue if hidden
 				continue ; skip the rest of the loop
 
 			if (aaThisFavorite.strFavoriteType = "Task")
 			{
-				; update status according to current date-time (before start date is upcoming, else in progress)
-				if (!StrLen(aaThisFavorite.strTaskStatus) or !InStr("Abandoned|Done|", aaThisFavorite.strTaskStatus . "|"))
-					aaThisFavorite.strTaskStatus := (A_Now < aaThisFavorite.strTaskStartDate ? "Upcoming" : "InProgress")
+				; update status according to current date-time (upcoming, in progress or overdue)
+				aaThisFavorite.strTaskStatus := UpdateTaskStatus(aaThisFavorite.strTaskStatus, aaThisFavorite.strTaskStartDate, aaThisFavorite.strTaskDueDate)
 				if (o_Settings.MenuAdvanced.blnTasksHideCompleted.IniValue
-					and (aaThisFavorite.strTaskStatus <> "Upcoming" and aaThisFavorite.strTaskStatus <> "InProgress"))
+					and (aaThisFavorite.strTaskStatus = "Done" or aaThisFavorite.strTaskStatus = "Abandoned"))
 					continue ; skip comppleted and abandoned tasks
 			}
 
@@ -34130,22 +34154,9 @@ class Container
 			
 			if (aaThisFavorite.strFavoriteType = "Group")
 				strMenuItemLabel .= " " . g_strGroupIndicatorPrefix . aaThisFavorite.oSubmenu.ContainerCount() . g_strGroupIndicatorSuffix
-			
 
 			if (aaThisFavorite.strFavoriteType = "Task" and StrLen(aaThisFavorite.strTaskStartDate))
-			{
-				strTaskDateTime := ""
-				if (o_Settings.MenuAdvanced.blnTasksAddDate.IniValue)
-					; ShortDate (locale short date) cannot be combined with other formats, so time is formatted separately
-					FormatTime, strTaskDateTime, % aaThisFavorite.strTaskStartDate, ShortDate
-				if (o_Settings.MenuAdvanced.blnTasksAddTime.IniValue)
-				{
-					FormatTime, strTaskTime, % aaThisFavorite.strTaskStartDate, Time ; locale short time
-					strTaskDateTime .= (StrLen(strTaskDateTime) ? " " : "") . strTaskTime
-				}
-				if StrLen(strTaskDateTime)
-					strMenuItemLabel .= " " . Chr(0x2192) . " " . strTaskDateTime
-			}
+				strMenuItemLabel := this.TaskNameWithDates(strMenuItemLabel, aaThisFavorite)
 			
 			if StrLen(aaThisFavorite.strFavoriteShortcut) or StrLen(aaThisFavorite.strFavoriteHotstring)
 				strMenuItemLabel .= MenuNameReminder(aaThisFavorite.strFavoriteShortcut, GetHotstringTrigger(aaThisFavorite.strFavoriteHotstring))
@@ -34217,7 +34228,15 @@ class Container
 				strMenuItemAction := ":" . aaThisFavorite.oSubMenu.AA.strMenuPath
 				intMenuItemStatus := (aaThisFavorite.oSubMenu.ContainerCount() > 0
 					and (aaThisFavorite.oSubMenu.AA.strMenuType <> "External" or aaThisFavorite.oSubMenu.AA.blnMenuExternalLoaded)) ; 0 disabled, 1 enabled, 2 default
-				strMenuItemIcon := aaThisFavorite.strFavoriteIconResource
+				if (aaThisFavorite.strFavoriteType = "Task")
+					strMenuItemIcon := (aaThisFavorite.strTaskStatus = "Upcoming" ? "iconTaskStatusUpcoming"
+						: (aaThisFavorite.strTaskStatus = "InProgress" ? "iconTaskStatusInprogress"
+						: (aaThisFavorite.strTaskStatus = "Done" ? "iconTaskStatusDone"
+						: (aaThisFavorite.strTaskStatus = "Overdue" ? "iconTaskStatusOverdue"
+						: (aaThisFavorite.strTaskStatus = "Abandoned" ? "iconTaskStatusAbandoned"
+						: (aaThisFavorite.strTaskStatus = "Completed" ? "iconTaskMenuTaskCompleted" : "iconUnknown"))))))
+				else
+					strMenuItemIcon := aaThisFavorite.strFavoriteIconResource
 			}
 			
 			else if (aaThisFavorite.strFavoriteType = "X") ; this is a separator
@@ -34614,8 +34633,10 @@ class Container
 		Menu, % this.AA.strMenuPath, Add
 		if (this.AA.strMenuType = "Task")
 		{
-			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "GuiShowFromEditThisMenu", "iconEditFavorite")
-			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+			this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+			Menu, % this.AA.strMenuPath, Add
+			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "GuiShowFromEditThisMenu", "iconEditFavorite") ; ##### adapt action to mark done
+			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconTask") ; ##### adapt action to edit task
 		}
 		else
 			this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromEditThisMenu", "iconEditFavorite")
@@ -34716,6 +34737,66 @@ class Container
 		}
 		else ; return unchanged
 			return strMenuName
+	}
+	;------------------------------------------------------------
+
+	;------------------------------------------------------------
+	TaskNameWithDates(strName, aaFavoriteTask)
+	;------------------------------------------------------------
+	{
+		; ← (U+2190) /  → (U+2192)
+		; 🢀 (U+1F880) / 🢂 (U+1F882)
+		; 🡠 (U+1F860) / 🡢 (U+1F862)
+		; 🡨 (U+1F868) / 🡪 (U+1F86A)
+		; 🡨 (U+1F868) / 🡪 (U+1F86A)
+		; 🡨 (U+1F868) / 🡪 (U+1F86A)
+		; 🡰 (U+1F870) / 🡲 (U+1F872)
+		; 🡸 (U+1F878) / 🡺 (U+1F87A)
+		; 🠜 (U+1F81C) / 🠞 (U+1F81E)
+		intArrowLeft := 0x1F870
+		intArrowRight := 0x1F872
+
+		; ShortDate (locale short date) cannot be combined with other formats, so time is formatted separately in FormatTaskDateTime
+		strStart := this.FormatTaskDateTime(aaFavoriteTask.strTaskStartDate)
+		strDue := this.FormatTaskDateTime(aaFavoriteTask.strTaskDueDate)
+
+		if (o_Settings.MenuAdvanced.blnTasksAddBothDates.IniValue)
+		{
+			if StrLen(strStart) and StrLen(strDue) ; both dates
+				return strName . " " . Chr(intArrowRight) . " " . strStart . " / " . strDue . " " . Chr(intArrowLeft)
+			else if StrLen(strStart) ; start date only
+				return strName . " " . Chr(intArrowRight) . " " . strStart
+			else if StrLen(strDue) ; due date only
+				return strName . " - " . strDue . " " . Chr(intArrowLeft)
+			else ; no date (or date and time display options both off)
+				return strName
+		}
+		else ; Start date for upcoming, Due date for others (fallback to start date if due date is empty)
+		{
+			if (aaFavoriteTask.strTaskStatus <> "Upcoming") and StrLen(strDue)
+				return strName . " - " . strDue . " " . Chr(intArrowLeft)
+			else if StrLen(strStart)
+				return strName . " - " . strStart . " " . Chr(intArrowRight)
+			else ; no date (or date and time display options both off)
+				return strName
+		}
+	}
+	;------------------------------------------------------------
+
+	;------------------------------------------------------------
+	FormatTaskDateTime(strDateTime)
+	;------------------------------------------------------------
+	{
+		if !StrLen(strDateTime)
+			return ""
+
+		if (o_Settings.MenuAdvanced.blnTasksAddDate.IniValue)
+			FormatTime, strTaskDateTime, %strDateTime%, ShortDate
+		if (o_Settings.MenuAdvanced.blnTasksAddTime.IniValue)
+			FormatTime, strTaskTime, %strDateTime%, Time ; locale short time
+		strTaskDateTime .= (StrLen(strTaskDateTime) and StrLen(strTaskTime) ? " " : "") . strTaskTime
+
+		return strTaskDateTime
 	}
 	;------------------------------------------------------------
 
@@ -35625,8 +35706,7 @@ class Container
 				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
 				this.InsertItemValue("strTaskDueDate", saTaskProperties[2])
 				this.InsertItemValue("strTaskStatus", saTaskProperties[3])
-				if (!StrLen(this.AA.strTaskStatus) or !InStr("Abandoned|Done|", this.AA.strTaskStatus . "|"))
-					this.InsertItemValue("strTaskStatus", (A_Now < this.AA.strTaskStartDate ? "Upcoming" : "InProgress"))
+				this.InsertItemValue("strTaskStatus", UpdateTaskStatus(this.AA.strTaskStatus, this.AA.strTaskStartDate, this.AA.strTaskDueDate))
 				this.InsertItemValue("strTaskCategory", saTaskProperties[4])
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
 			}
@@ -37443,6 +37523,9 @@ class Container
 			else if (this.AA.strFavoriteType = "Group")
 				; default group icon
 				return "iconGroup"
+			else if (this.AA.strFavoriteType = "Task")
+				; default group icon
+				return "iconTask"
 			else if (this.AA.strFavoriteType = "Folder")
 				if (this.AA.intFavoriteFolderLiveLevels)
 					; default live folder icon
