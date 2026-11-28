@@ -34753,8 +34753,13 @@ class Container
 		; 🡰 (U+1F870) / 🡲 (U+1F872)
 		; 🡸 (U+1F878) / 🡺 (U+1F87A)
 		; 🠜 (U+1F81C) / 🠞 (U+1F81E)
+		; ↔ U+2194
+		; ⟷ U+27F7
+		; ⟺ U+27FA
+		; ⇔ U+21D4
 		intArrowLeft := 0x1F870
 		intArrowRight := 0x1F872
+		intArrowLeftRight := 0x21D4
 
 		; ShortDate (locale short date) cannot be combined with other formats, so time is formatted separately in FormatTaskDateTime
 		strStart := this.FormatTaskDateTime(aaFavoriteTask.strTaskStartDate)
@@ -34763,7 +34768,7 @@ class Container
 		if (o_Settings.MenuAdvanced.blnTasksAddBothDates.IniValue)
 		{
 			if StrLen(strStart) and StrLen(strDue) ; both dates
-				return strName . " " . Chr(intArrowRight) . " " . strStart . " / " . strDue . " " . Chr(intArrowLeft)
+				return strName . " " . Chr(intArrowRight) . " " . strStart . " " . Chr(intArrowLeftRight) . " " . strDue . " " . Chr(intArrowLeft)
 			else if StrLen(strStart) ; start date only
 				return strName . " " . Chr(intArrowRight) . " " . strStart
 			else if StrLen(strDue) ; due date only
