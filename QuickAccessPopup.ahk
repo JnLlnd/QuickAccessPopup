@@ -14669,7 +14669,7 @@ if (o_Settings.Execution.blnEnableFavoriteDebugOption.IniValue and InStrFavorite
 	Gui, 2:Add, Checkbox, % "x20 y+5 vf_blnFavoriteDebug " . (o_EditedFavorite.AA.blnFavoriteDebug ? "checked" : "")
 		, % o_L["DialogFavoriteDebug"]
 
-if InStrFavoriteType("Menu|External", o_EditedFavorite.AA.strFavoriteType)
+if InStrFavoriteType("Menu|External|Task", o_EditedFavorite.AA.strFavoriteType)
 	gosub, MenuAutoSortClicked ; must be after f_blnFavoriteDisabled and f_blnFavoriteHidden are created
 gosub, CheckboxDisabledClickedInit
 
@@ -18493,7 +18493,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		o_EditedFavorite.AA.intQCECommandCopyBeforeSeconds := f_intQCECommandCopyBeforeSeconds
 		o_EditedFavorite.AA.blnQCECommandPasteAfter := f_blnQCECommandPasteAfter
 	}
-	else if InStrFavoriteType("Menu|External", o_EditedFavorite.AA.strFavoriteType)
+	else if InStrFavoriteType("Menu|External|Task", o_EditedFavorite.AA.strFavoriteType)
 		o_EditedFavorite.AA.strFavoriteLaunchWith := f_blnIsAdaptiveMenu ; contains the Adaptive menu boolean value
 	else
 	{
@@ -18913,7 +18913,7 @@ if InStrFavoriteType("Folder|Document|Application", o_EditedFavorite.AA.strFavor
 ; validation to avoid unauthorized favorite types in groups
 ; validation to avoid external settings file under another external settings file
 
-if (o_Containers.AA[strDestinationMenu].AA.strMenuType = "Group" and InStrFavoriteType("Menu|Group|External", o_EditedFavorite.AA.strFavoriteType))
+if (o_Containers.AA[strDestinationMenu].AA.strMenuType = "Group" and InStrFavoriteType("Menu|Group|External|Task", o_EditedFavorite.AA.strFavoriteType))
 	or (o_Containers.AA[strDestinationMenu].AA.strMenuType = "External" and o_EditedFavorite.AA.strFavoriteType = "External")
 {
 	if (o_Containers.AA[strDestinationMenu].AA.strMenuType = "Group")
@@ -19115,7 +19115,7 @@ strNewFavoriteShortName := strUniqueName ; update regardless of blnRename (bug f
 ; check that a menu cannot be moved under itself when part of a multiple move (not when copy because menu cannot be copied)
 
 if (strThisLabel = "GuiMoveOneFavoriteSave")
-	and InStrFavoriteType("Menu|External", o_EditedFavorite.AA.strFavoriteType)
+	and InStrFavoriteType("Menu|External|Task", o_EditedFavorite.AA.strFavoriteType)
 	if (InStr(strDestinationMenu, strOriginalMenu . g_strMenuPathSeparatorWithSpaces . o_EditedFavorite.AA.strFavoriteName) = 1) ; = 1 to check if equal from start only
 		and !o_EditedFavorite.IsSeparator() ; no risk with separators
 	{
@@ -22833,7 +22833,7 @@ if InStr("OpenFavoriteFromShortcut|OpenFavoriteFromHotstring|", g_strOpenFavorit
 		return
 	}
 	
-	if InStrFavoriteType("Menu|External", o_ThisFavorite.AA.strFavoriteType)
+	if InStrFavoriteType("Menu|External|Task", o_ThisFavorite.AA.strFavoriteType)
 	; if favorite is a submenu, check if it is empty or if some of its items are QAP features needing to be refreshed
 	{
 		saMenu := o_ThisFavorite.AA.oSubMenu.SA
@@ -30837,7 +30837,7 @@ class JLicons
 			. "|iconQCE|iconQCEadmin|iconQCEadminBeta|iconQCEadminDev|iconQCEbeta"
 			. "|iconQCEdev|iconQuickLaunch|iconClock|iconClipboardCheck|iconClipboardItem"
 			. "|iconRecycle|iconScreenCheck|iconCheckGreen|iconSearch|iconNotebook"
-			. "|iconTaskMenuTaskCompleted|iconTaskMenuEditTask|iconTaskStatusOverdue|iconTaskStatusAbandoned|iconTaskStatusDone"
+			. "|iconTaskMenuMarkDone|iconTaskMenuEditTask|iconTaskStatusOverdue|iconTaskStatusAbandoned|iconTaskStatusDone"
 			. "|iconTaskStatusInprogress|iconTaskStatusUpcoming|iconTask"
 
 		; EXAMPLE
@@ -34638,8 +34638,8 @@ class Container
 		{
 			this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromEditThisMenu", "iconEditFavorite")
 			Menu, % this.AA.strMenuPath, Add
-			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "GuiShowFromEditThisMenu", "iconEditFavorite") ; ##### adapt action to mark done
-			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconTask") ; ##### adapt action to edit task
+			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "GuiShowFromEditThisMenu", "iconTaskMenuMarkDone ") ; ##### adapt action to mark done
+			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconTaskMenuEditTask ") ; ##### adapt action to edit task
 		}
 		else
 			this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromEditThisMenu", "iconEditFavorite")
@@ -34848,7 +34848,7 @@ class Container
 		
 		for intKey, oItem in this.SA
 		{
-			if !InStrFavoriteType("Menu|Group|External|Task", oItem.AA.strFavoriteType) ; this is not a container, case sensitive because type X is included in External ...
+			if !InStrFavoriteType("Menu|Group|External|Task", oItem.AA.strFavoriteType) ; this is not a container
 				continue
 			
 			; this object has a .Submenu property
@@ -35195,7 +35195,7 @@ class Container
 			if !oItem.IsSeparator() ; skip separators
 				g_saManageIcons.Push(oItem)
 			
-			if InStrFavoriteType("Menu|External", oItem.AA.strFavoriteType)
+			if InStrFavoriteType("Menu|External|Task", oItem.AA.strFavoriteType)
 				oItem.AA.oSubMenu.LoadMenuIconsManage() ; RECURSIVE
 		}
 	}
@@ -35824,7 +35824,7 @@ class Container
 			Diag(A_ThisFunc, "this.aaTemp.strLocationWithPlaceholders", this.aaTemp.strLocationWithPlaceholders)
 			
 			; LAUNCH WITH
-			if (StrLen(this.AA.strFavoriteLaunchWith) and this.AA.strFavoriteLaunchWith <> "0") and !InStrFavoriteType("Application|Snippet|QAP|QCE|WindowsApp|Menu|External", this.AA.strFavoriteType)
+			if (StrLen(this.AA.strFavoriteLaunchWith) and this.AA.strFavoriteLaunchWith <> "0") and !InStrFavoriteType("Application|Snippet|QAP|QCE|WindowsApp|Menu|External|Task", this.AA.strFavoriteType)
 			; this.AA.strFavoriteLaunchWith <> "0" for legacy of old ini file
 			; ignore for Application, Snippet, QAP, QCE and WindowsApp favorites because strFavoriteLaunchWith contains data for other options
 			{
@@ -35946,7 +35946,7 @@ class Container
 				}
 			}
 			; MENU or LIVE FOLDER
-			else if (InStrFavoriteType("Menu|External", this.AA.strFavoriteType)
+			else if (InStrFavoriteType("Menu|External|Task", this.AA.strFavoriteType)
 				or this.AA.oSubMenu.AA.blnIsLiveMenu)
 			{
 				Gosub, SetMenuPosition
@@ -37361,7 +37361,7 @@ class Container
 					}
 					; else URL or QAP (no need to expand or make absolute), keep this.aaTemp.strFullLocation as in this.AA.strFavoriteLocation
 				
-				if (StrLen(this.AA.strFavoriteLaunchWith) and this.AA.strFavoriteLaunchWith <> "0") and !InStrFavoriteType("Application|Snippet|QCE|Menu|External", this.AA.strFavoriteType) ; ignore for Application, Snippet or QCE favorites
+				if (StrLen(this.AA.strFavoriteLaunchWith) and this.AA.strFavoriteLaunchWith <> "0") and !InStrFavoriteType("Application|Snippet|QCE|Menu|External|Task", this.AA.strFavoriteType) ; ignore for Application, Snippet or QCE favorites
 					this.aaTemp.strFullLocation := this.aaTemp.strExpandedLaunchWith . " """ . this.aaTemp.strFullLocation . """" ; enclose document path in double-quotes
 				
 				if StrLen(this.AA.strFavoriteArguments) and !this.IsContainer() ; not for menu (containing menu icons size in arguments)
@@ -37945,7 +37945,7 @@ class Container
 		ItemNotInDatabase()
 		;---------------------------------------------------------
 		{
-			if InStrFavoriteType("Menu|External|Group|Text|X|K", this.AA.strFavoriteType) ; exclude these types
+			if InStrFavoriteType("Menu|External|Group|Task|Text|X|K", this.AA.strFavoriteType) ; exclude these types
 				or (this.AA.strFavoriteType = "QAP" and o_QAPFeatures.aaQAPFeaturesDynamicMenus.HasKey(this.AA.strFavoriteLocation)) ; exclude QAP Features dynamic menus
 				or (this.AA.oParentMenu.AA.strMenuType = "Group")
 				return false
