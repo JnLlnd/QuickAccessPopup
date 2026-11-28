@@ -18309,7 +18309,7 @@ if (g_blnAbortSave)
 
 if (o_EditedFavorite.IsContainer() and InStr("GuiAddFavoriteSave|GuiAddExternalSave|", strThisLabel . "|"))
 {
-	oNewFavoriteMenu := new Container(o_EditedFavorite.AA.strFavoriteType, strNewFavoriteShortName, , o_Containers.AA[strDestinationMenu], , , , true, o_EditedFavorite.AA.strTaskProperties) ; class instance for the new menu or group
+	oNewFavoriteMenu := new Container(o_EditedFavorite.AA.strFavoriteType, strNewFavoriteShortName, , o_Containers.AA[strDestinationMenu], , , , true) ; class instance for the new menu or group
 
 	if (oNewFavoriteMenu.AA.strMenuType = "External")
 	{
@@ -19617,7 +19617,7 @@ if o_MenuInGui.FavoriteIsUnderExternalMenu(o_ExternalMenu) and !o_ExternalMenu.E
 if (A_ThisMenu = "menuSortAutomatic")
 {
 	o_MenuInGui.AA.intMenuAutoSort := o_MenuInGui.AA.intCurrentSortCriteria
-	o_MenuInGui.AA.oParentMenu.SA[o_MenuInGui.GetPositionOfContainerFavoriteInParentContainer()].AA.strFavoriteGroupSettings := o_MenuInGui.AA.intCurrentSortCriteria
+	o_MenuInGui.GetContainerItem().AA.strFavoriteGroupSettings := o_MenuInGui.AA.intCurrentSortCriteria
 	Gosub, EnableSaveAndCancel ; enable save button
 	Gosub, LoadFavoritesInGui
 }
@@ -33494,12 +33494,12 @@ class Container
 
 	;---------------------------------------------------------
 	__New(strType, strContainerName, intAutoSort := 0, oParentMenu := "", strAction := "init", blnDoubleAmpersands := false
-		, blnCheckDuplicates := false, blnMenuEditable := false, blnIsDynamicMenu := false, blnIsAdaptiveMenu := false
-		, strTaskProperties := "")
+		, blnCheckDuplicates := false, blnMenuEditable := false, blnIsDynamicMenu := false, blnIsAdaptiveMenu := false)
 	;---------------------------------------------------------
 	{
 		; strType: "Menu", "Group", "External", "Task" or "Search"
 		; "Menu", "External", "Task" and "Search" can include any type of favorite and submenus, "Group" can contain only some favorite types and no submenu
+		; task properties (strTask*) are stored only in the Container.Item of the task, use GetContainerItem() to access them from the container
 		this.AA.strMenuType := strType
 		this.AA.intMenuAutoSort := intAutoSort
 		this.AA.blnDoubleAmpersands := blnDoubleAmpersands ; when building menu, replace "&" with "&&" in some dynamic menus
@@ -33508,19 +33508,7 @@ class Container
 		this.AA.blnIsAdaptiveMenu := blnIsAdaptiveMenu ; conditions may apply
 		this.AA.blnIsDynamicMenu := blnIsDynamicMenu ; default size from Options, for menus under Main the value will be updated according to strFavoriteArguments when building menu
 		this.AA.intMenuIconsSize := o_Settings.MenuIcons.intIconSize.IniValue ; default size from Options, for menus under Main the value will be updated according to strFavoriteArguments when building menu
-		; task properties sub-values (fixed order, future values added at the end): start date | due date | status | category | end date
-		; dates in AHK format YYYYMMDDHH24MISS; "|" is encoded as g_strEscapePipe in the ini file and refused in values when editing
-		saTaskProperties := StrSplit(UnEscapePipes(strTaskProperties), "|")
-		if (this.AA.strMenuType = "Task")
-		{
-			this.AA.strTaskStartDate := saTaskProperties[1]
-			this.AA.strTaskDueDate := saTaskProperties[2]
-			this.AA.strTaskStatus := saTaskProperties[3]
-			this.AA.strTaskStatus := UpdateTaskStatus(this.AA.strTaskStatus, this.AA.strTaskStartDate, this.AA.strTaskDueDate)
-			this.AA.strTaskCategory := saTaskProperties[4]
-			this.AA.strTaskEndDate := saTaskProperties[5]
-		}
-		
+
 		if (oParentMenu)
 		{
 			if (oParentMenu = "nomenu") ; exception string for search result containers
@@ -33754,7 +33742,7 @@ class Container
 				; load the submenu
 				; Container(strType, strContainerName, intAutoSort, oParentMenu, strAction, blnDoubleAmpersands, blnCheckDuplicates, blnMenuEditable, blnIsDynamicMenu, blnIsAdaptiveMenu)
 				oNewSubMenu := new Container(saThisFavorite[1], saThisFavorite[2], (saThisFavorite[1] = "Group" ? "" : saThisFavorite[11])
-					, this, , , true, true, false, saThisFavorite[8], saThisFavorite[39])
+					, this, , , true, true, false, saThisFavorite[8])
 				
 				if (oNewSubMenu.AA.strMenuType = "Group")
 					oNewSubMenu.AA.strFavoriteGroupSettings := saThisFavorite[11]
@@ -35079,7 +35067,11 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
-			strIniLine .= EscapePipes(oItem.AA.strTaskProperties) . "|" ; 39
+			; 39 task properties sub-values (fixed order, future values added at the end): start date | due date | status | category | end date
+			strIniLine .= (oItem.AA.strFavoriteType = "Task"
+				? EscapePipes(oItem.AA.strTaskStartDate . "|" . oItem.AA.strTaskDueDate . "|" . oItem.AA.strTaskStatus
+					. "|" . oItem.AA.strTaskCategory . "|" . oItem.AA.strTaskEndDate)
+				: "") . "|" ; 39
 			
 			Diag(A_ThisFunc, s_intIniLineSave . " " . oItem.AA.strFavoriteType, "ELAPSED")
 			IniWrite, %strIniLine%, %s_strIniFile%, Favorites-New, % "Favorite" . s_intIniLineSave
@@ -35431,6 +35423,19 @@ class Container
 			if (this.AA.oParentMenu.AA.strMenuPath . g_strMenuPathSeparatorWithSpaces . this.AA.oParentMenu.SA[A_Index].AA.strFavoriteName . ""
 				. (this.AA.oParentMenu.SA[A_Index].AA.strFavoriteType = "Group" ? " " . g_strGroupIndicatorPrefix . g_strGroupIndicatorSuffix : "") = this.AA.strMenuPath)
 				return A_Index
+	}
+	;------------------------------------------------------------
+
+	;------------------------------------------------------------
+	GetContainerItem()
+	; returns the Container.Item object of this container in its parent container (for example, the item holding task properties)
+	; returns an empty string for containers without parent (Main menu, dynamic menus, search results)
+	;------------------------------------------------------------
+	{
+		if !IsObject(this.AA.oParentMenu)
+			return ""
+
+		return this.AA.oParentMenu.SA[this.GetPositionOfContainerFavoriteInParentContainer()]
 	}
 	;------------------------------------------------------------
 
