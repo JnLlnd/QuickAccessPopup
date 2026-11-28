@@ -14428,14 +14428,14 @@ Gui, 2:Add, Edit
 	, % o_EditedFavorite.AA.strFavoriteName
 Gui, 2:Font
 
-if (InStr("Menu|Group|External", o_EditedFavorite.AA.strFavoriteType, true) and InStr(strGuiFavoriteLabel, "GuiEditFavorite"))
+if (InStr("Menu|Group|External|Task|", o_EditedFavorite.AA.strFavoriteType . "|", true) and InStr(strGuiFavoriteLabel, "GuiEditFavorite"))
 	Gui, 2:Add, Button, x+10 yp gGuiOpenThisMenu, % (o_EditedFavorite.AA.strFavoriteType = "Group" ? o_L["DialogOpenThisGroup"] : o_L["DialogOpenThisMenu"])
 else if (o_EditedFavorite.AA.strFavoriteType = "URL")
 	Gui, 2:Add, Button, x+10 yp gGuiGetWebPageTitle, % o_L["DialogGetWebPageTitle"] ; o_L["DialogGetWebPageTitleIcon"] if also retrieving icon again
 
-if !InStr("Special|QAP|QCE|WindowsApp", o_EditedFavorite.AA.strFavoriteType)
+if !InStr("Special|QAP|QCE|WindowsApp|", o_EditedFavorite.AA.strFavoriteType . "|")
 {
-	if !InStr("|Menu|Group|External|Text", "|" . o_EditedFavorite.AA.strFavoriteType, true)
+	if !InStr("Menu|Group|External|Text|Task|", o_EditedFavorite.AA.strFavoriteType . "|", true)
 	{
 		if (o_EditedFavorite.AA.strFavoriteType = "Snippet")
 			Gui, Font, w700
@@ -14649,7 +14649,7 @@ if InStr("Menu|External", o_EditedFavorite.AA.strFavoriteType)
 	Gui, 2:Add, Text, x+1 yp w300 h18 vf_lblMenuAutoSortCriteria, % GetSortCriteria(g_intNewSortCriteria)
 }
 
-if InStr("Menu|External|Group", o_EditedFavorite.AA.strFavoriteType)
+if InStr("Menu|External|Group|Task|", o_EditedFavorite.AA.strFavoriteType . "|")
 {
 	Gui, 2:Add, Checkbox, % "x20 y+10 vf_blnReopenAfterLaunchingItem " . (o_EditedFavorite.AA.blnReopenAfterLaunchingItem ? "checked" : "")
 		, % o_L["DialogMenuReopenAfterLaunchingItem"]
@@ -14969,11 +14969,11 @@ GuiFavoriteTabMenuOptions:
 Gui, 2:Tab, % ++intTabNumber
 
 Gui, 2:Add, Text, x20 y50 vf_lblFavoriteParentMenu
-	, % (InStr("Menu|External", o_EditedFavorite.AA.strFavoriteType, true) ? o_L["DialogSubmenuParentMenu"]
+	, % (InStr("Menu|External|Task|", o_EditedFavorite.AA.strFavoriteType . "|", true) ? o_L["DialogSubmenuParentMenu"]
 		: (o_EditedFavorite.AA.strFavoriteType = "Group" ? o_L["DialogGroupParentMenu"] : o_L["DialogFavoriteParentMenu"]))
 Gui, 2:Add, DropDownList, x20 y+5 w500 vf_drpParentMenu gDropdownParentMenuChanged
 	, % o_MainMenu.BuildMenuListDropDown(o_MenuInGui.AA.strMenuPath
-		, (InStr("Menu|External", o_EditedFavorite.AA.strFavoriteType, true) ? o_L["MainMenuName"] . " " . o_EditedFavorite.AA.strFavoriteLocation : "") ; exclude self
+		, (InStr("Menu|External|Task|", o_EditedFavorite.AA.strFavoriteType . "|", true) ? o_L["MainMenuName"] . " " . o_EditedFavorite.AA.strFavoriteLocation : "") ; exclude self
 		, true) . "|" ; exclude read-only external menus
 
 Gui, 2:Add, Text, x30 y+10 vf_lblFavoriteParentMenuPosition, % o_L["DialogFavoriteMenuPosition"]
@@ -15000,25 +15000,29 @@ if (blnIsGroupMember)
 }
 else
 {
-	Gui, 2:Add, Text, x20 y+15 gGuiPickIconDialog section, % o_L["DialogIcon"]
-	Gui, 2:Add, Picture, x20 y+5 w32 h32 vf_picIcon gGuiPickIconDialog
-	Gui, 2:Add, Text, x+5 yp vf_lblRemoveIcon gGuiRemoveIcon, X
-	if (o_EditedFavorite.AA.strFavoriteType = "Folder")
-		Gui, 2:Add, Link, x270 yp w240 vf_lblSetWindowsFolderIcon gSetWindowsFolderIcon, % "<a>" . o_L["DialogWindowsFolderIconSet"] . "</a>"
-	else if (o_EditedFavorite.AA.strFavoriteType = "URL")
+	if (o_EditedFavorite.AA.strFavoriteType <> "Task")
 	{
-		Gui, 2:Add, Button, x+35 yp vf_btnGetWebsiteIcon gGuiWebSiteIconRetrieve, % o_L["DialogGetWebSiteIcon"]
-		Gui, 2:Add, Button, x+20 yp vf_btnEnterWebsiteIcon gGuiWebSiteEnterURL, % o_L["DialogEnterWebSiteIcon"]
-	}
-	else if InStr("|Menu|External", "|" . o_EditedFavorite.AA.strFavoriteType, true)
-	{
-		Gui, 2:Add, Text, yp x+35, % o_L["DialogIconsSizeInMenu"]
-		Gui, 2:Add, DropDownList, yp x+5 vf_drpMenuIconsSize, % GetMenuIconSizeList(o_EditedFavorite.AA.strFavoriteArguments)
-	}
-	Gui, 2:Add, Link, x20 ys+57 gGuiPickIconDialog, % "<a>" . o_L["DialogSelectIcon"] . "</a>"
-	Gui, 2:Add, Link, x+20 yp gGuiPickIconDialogNo, % "<a>" . o_L["DialogSelectIconNo"] . "</a>"
-	Gui, 2:Add, Link, x+20 yp gGuiEditIconDialog, % "<a>" . o_L["DialogEditIcon"] . "</a>"
 
+		Gui, 2:Add, Text, x20 y+15 gGuiPickIconDialog section, % o_L["DialogIcon"]
+		Gui, 2:Add, Picture, x20 y+5 w32 h32 vf_picIcon gGuiPickIconDialog
+		Gui, 2:Add, Text, x+5 yp vf_lblRemoveIcon gGuiRemoveIcon, X
+		if (o_EditedFavorite.AA.strFavoriteType = "Folder")
+			Gui, 2:Add, Link, x270 yp w240 vf_lblSetWindowsFolderIcon gSetWindowsFolderIcon, % "<a>" . o_L["DialogWindowsFolderIconSet"] . "</a>"
+		else if (o_EditedFavorite.AA.strFavoriteType = "URL")
+			{
+				Gui, 2:Add, Button, x+35 yp vf_btnGetWebsiteIcon gGuiWebSiteIconRetrieve, % o_L["DialogGetWebSiteIcon"]
+				Gui, 2:Add, Button, x+20 yp vf_btnEnterWebsiteIcon gGuiWebSiteEnterURL, % o_L["DialogEnterWebSiteIcon"]
+			}
+			else if InStr("|Menu|External", "|" . o_EditedFavorite.AA.strFavoriteType, true)
+				{
+					Gui, 2:Add, Text, yp x+35, % o_L["DialogIconsSizeInMenu"]
+					Gui, 2:Add, DropDownList, yp x+5 vf_drpMenuIconsSize, % GetMenuIconSizeList(o_EditedFavorite.AA.strFavoriteArguments)
+				}
+				Gui, 2:Add, Link, x20 ys+57 gGuiPickIconDialog, % "<a>" . o_L["DialogSelectIcon"] . "</a>"
+				Gui, 2:Add, Link, x+20 yp gGuiPickIconDialogNo, % "<a>" . o_L["DialogSelectIconNo"] . "</a>"
+				Gui, 2:Add, Link, x+20 yp gGuiEditIconDialog, % "<a>" . o_L["DialogEditIcon"] . "</a>"
+				
+	}
 	g_strNewFavoriteHotstring := o_EditedFavorite.AA.strFavoriteHotstring ; init g_strNewFavoriteHotstring even if favorite is Text
 	if (o_EditedFavorite.AA.strFavoriteType <> "Text")
 	{
@@ -18305,7 +18309,7 @@ if (g_blnAbortSave)
 
 if (o_EditedFavorite.IsContainer() and InStr("GuiAddFavoriteSave|GuiAddExternalSave|", strThisLabel . "|"))
 {
-	oNewFavoriteMenu := new Container(o_EditedFavorite.AA.strFavoriteType, strNewFavoriteShortName, , o_Containers.AA[strDestinationMenu], , , , true) ; class instance for the new menu or group
+	oNewFavoriteMenu := new Container(o_EditedFavorite.AA.strFavoriteType, strNewFavoriteShortName, , o_Containers.AA[strDestinationMenu], , , , true, o_EditedFavorite.AA.strTaskProperties) ; class instance for the new menu or group
 
 	if (oNewFavoriteMenu.AA.strMenuType = "External")
 	{
@@ -18408,7 +18412,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		o_EditedFavorite.AA.strFavoriteGroupSettings .= "," . f_blnGroupAddNewWindow ; 5
 		o_EditedFavorite.AA.blnReopenAfterLaunchingItem := f_blnReopenAfterLaunchingItem ; see also for other containers below
 	}
-	else if InStr("Menu|External", o_EditedFavorite.AA.strFavoriteType)
+	else if InStr("Menu|External|Task|", o_EditedFavorite.AA.strFavoriteType . "|")
 	{
 		o_EditedFavorite.AA.strFavoriteGroupSettings := g_intNewSortCriteria ; value saved to settings file
 		; use o_EditedFavorite.AA.oSubMenu.AA because when this menu is edited from sort menu, o_MenuInGui contains the menu's parent menu
@@ -18960,7 +18964,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			strNewFavoriteShortName := o_SpecialFolders.AA[strNewFavoriteLocation].strDefaultName
 		else
 		{
-			Oops(2, InStr("Menu|External", o_EditedFavorite.AA.strFavoriteType, true) ? o_L["DialogSubmenuNameEmpty"] : o_L["DialogFavoriteNameEmpty"])
+			Oops(2, InStr("Menu|External|Task|", o_EditedFavorite.AA.strFavoriteType . "|", true) ? o_L["DialogSubmenuNameEmpty"] : o_L["DialogFavoriteNameEmpty"])
 			g_blnAbortSave := true
 			return
 		}
@@ -19006,7 +19010,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		return
 	}
 
-	if InStr("|Menu|Group|External", "|" . o_EditedFavorite.AA.strFavoriteType, true) and InStr(strNewFavoriteShortName, g_strMenuPathSeparator)
+	if InStr("Menu|Group|External|Task|", o_EditedFavorite.AA.strFavoriteType . "|", true) and InStr(strNewFavoriteShortName, g_strMenuPathSeparator)
 	{
 		Oops(2, L(o_L["DialogFavoriteNameNoSeparator"], g_strMenuPathSeparator))
 		g_blnAbortSave := true
@@ -34234,7 +34238,7 @@ class Container
 						: (aaThisFavorite.strTaskStatus = "Done" ? "iconTaskStatusDone"
 						: (aaThisFavorite.strTaskStatus = "Overdue" ? "iconTaskStatusOverdue"
 						: (aaThisFavorite.strTaskStatus = "Abandoned" ? "iconTaskStatusAbandoned"
-						: (aaThisFavorite.strTaskStatus = "Completed" ? "iconTaskMenuTaskCompleted" : "iconUnknown"))))))
+						: "iconUnknown")))))
 				else
 					strMenuItemIcon := aaThisFavorite.strFavoriteIconResource
 			}
@@ -34845,7 +34849,7 @@ class Container
 		
 		for intKey, oItem in this.SA
 		{
-			if !InStr("Menu|Group|External", oItem.AA.strFavoriteType, true) ; this is not a menu or a group, case sensitive because type X is included in External ...
+			if !InStr("Menu|Group|External|Task|", oItem.AA.strFavoriteType . "|", true) ; this is not a container, case sensitive because type X is included in External ...
 				continue
 			
 			; this object has a .Submenu property
@@ -35075,12 +35079,13 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
+			strIniLine .= EscapePipes(oItem.AA.strTaskProperties) . "|" ; 39
 			
 			Diag(A_ThisFunc, s_intIniLineSave . " " . oItem.AA.strFavoriteType, "ELAPSED")
 			IniWrite, %strIniLine%, %s_strIniFile%, Favorites-New, % "Favorite" . s_intIniLineSave
 			s_intIniLineSave++
 			
-			if InStr("Menu|Group", oItem.AA.strFavoriteType, true)
+			if InStr("Menu|Group|Task|", oItem.AA.strFavoriteType . "|", true)
 				or (oItem.AA.strFavoriteType = "External"
 					and !ExternalMenuIsReadOnly(oItem.AA.strFavoriteAppWorkingDir)
 					and oItem.AA.oSubMenu.AA.blnMenuExternalLoaded
