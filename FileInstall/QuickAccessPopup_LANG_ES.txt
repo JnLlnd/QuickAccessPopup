@@ -1,7 +1,7 @@
 lAboutLicenseExpires	Expira: ~1~
 lAboutText1	~1~ ~2~ (~3~ bits)
 lAboutText2	~1~ ha sido desarrollado por Jean Lalonde usando la plataforma <a href="http://ahkscript.org/">AutoHotkey</a>.
-lAboutText2a	Traducción al italiano: Riccardo Leone`nTraducción al español: Kiketrucker (looking for new translator)`nTraducción al brasileño y portugues: Igor Ruckert`nTraducción al chino: ilaoyao`nKorean translation: Maeng Bong Kyun`nRussian translation: Wylek.ru`nJapanese translation: coolvitto`nComprobación de Inglés: (tu ayuda es bienvenida)
+lAboutText2a	Traducción al italiano: Riccardo Leone`nTraducción al español: Kiketrucker (looking for new translator)`nTraducción al brasileño y portugues: Igor Ruckert`nTraducción al chino: ilaoyao`nKorean translation: Maeng Bong Kyun`nRussian translation: Wylek.ru`nJapanese translation: coolvitto`nPolish translation: DariuszKu
 lAboutText2b	Iconos por: <a href="https://icons8.com/">Icons8</a>`nInstalador del programa: <a href="http://www.jrsoftware.org/isinfo.php">Inno Setup</a> por jrsoftware.org`nAutoHotkey_L v~1~
 lAboutText3	~1~ Jean Lalonde 2013-~2~`n`nQuick Access Popup is supplied under License conditions. You may obtain a copy of the License at:`n<a href="~3~">~4~</a>`nUnless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either expressed or implied. See the License for the specific language governing permissions and limitations under the License.
 lAboutText4	Soporte en línea: <a href="http://www.quickaccesspopup.com">www.quickaccesspopup.com</a>
@@ -194,10 +194,10 @@ lDialogFavoriteType	Tipo de favorito
 lDialogFavoriteTypeNoteApplication	Nota: Hay un nuevo tipo de aplicación de Windows que ya no utiliza los archivos ejecutables tradicionales. Las llamadas "aplicaciones de Windows" están preinstaladas en Windows o se han descargado de la tienda de Windows. Puede añadirlos usando el nuevo tipo favorito "Windows App".
 lDialogFavoriteTypeNoteWindowsApps	Nota: "Windows Apps" es un nuevo tipo de aplicación de Windows que ya no utiliza los archivos ejecutables tradicionales. Están preinstalados en Windows o se descargaron de la tienda de Windows. Si desea añadir archivos ejecutables tradicionales (archivos.exe,.com,.bat y otros archivos de script), puede añadirlos utilizando el tipo favorito " Aplicación ".
 lDialogFavoriteTypesHelp1	Crear un acceso directo a "Carpeta" de uso frecuente.`n`nEstablecer el nombre del menú favorito, ruta de acceso y varias opciones de menú.`n`nOpciones de Live Folder permite actualizar el contenido del menú con el contenido actual de la carpeta.`n`nLa configuración avanzada permite definir la posición de la ventana y las opciones del gestor de archivos. 
-lDialogFavoriteTypesHelp13	Crear un "Fragmento". Proporcionar el nombre, el contenido y varias opciones.`n`nEn las configuraciones avanzadas, seleccione "Modo de texto" para pegar un trozo de texto al igual que con el portapapeles o elige "Modo macro" para enviar el fragmento como pulsaciones de teclas en el teclado (incluyendo teclas especiales, consulte la Ayuda).
-lDialogFavoriteTypesHelp14	Crear un "Menú compartido" para utilizar favoritos en varios sistemas desde el mismo archivo de configuración en una ubicación externa. Defina el nombre del menú compartido para el menú, la ubicación del archivo de configuración externa y varias opciones.`n`nLos menús compartidos se pueden utilizar en los modos "Personal", "Colaborativo" o "Centralizado". Se puede configurar un Catálogo de Menús Compartidos en la pestaña Opciones "General" para facilitar las adiciones de Menús Compartidos.`n`nLos menús compartidos se pueden editar como menús normales. Sólo los usuarios seleccionados pueden editar menús compartidos Centralizados. Consulte las FAQ del sitio web para obtener más ayuda.
-lDialogFavoriteTypesHelp15	Crear un "Separador de Texto" para insertar cabeceras que dan más claridad a su menú.`n`nPor defecto, los separadores de texto no tienen ningún icono, pero puede seleccionar uno en la pestaña "Opciones de Menú".
-lDialogFavoriteTypesHelp16	Cree un acceso directo a "Windows App".`n`nSeleccione la aplicación Windows App de la lista de aplicaciones instaladas en su sistema.`n`nEsta lista se actualiza al inicio de QAP y se puede actualizar a petición.
+lDialogFavoriteTypesHelp14	Crear un "Fragmento". Proporcionar el nombre, el contenido y varias opciones.`n`nEn las configuraciones avanzadas, seleccione "Modo de texto" para pegar un trozo de texto al igual que con el portapapeles o elige "Modo macro" para enviar el fragmento como pulsaciones de teclas en el teclado (incluyendo teclas especiales, consulte la Ayuda).
+lDialogFavoriteTypesHelp15	Crear un "Menú compartido" para utilizar favoritos en varios sistemas desde el mismo archivo de configuración en una ubicación externa. Defina el nombre del menú compartido para el menú, la ubicación del archivo de configuración externa y varias opciones.`n`nLos menús compartidos se pueden utilizar en los modos "Personal", "Colaborativo" o "Centralizado". Se puede configurar un Catálogo de Menús Compartidos en la pestaña Opciones "General" para facilitar las adiciones de Menús Compartidos.`n`nLos menús compartidos se pueden editar como menús normales. Sólo los usuarios seleccionados pueden editar menús compartidos Centralizados. Consulte las FAQ del sitio web para obtener más ayuda.
+lDialogFavoriteTypesHelp16	Crear un "Separador de Texto" para insertar cabeceras que dan más claridad a su menú.`n`nPor defecto, los separadores de texto no tienen ningún icono, pero puede seleccionar uno en la pestaña "Opciones de Menú".
+lDialogFavoriteTypesHelp17	Cree un acceso directo a "Windows App".`n`nSeleccione la aplicación Windows App de la lista de aplicaciones instaladas en su sistema.`n`nEsta lista se actualiza al inicio de QAP y se puede actualizar a petición.
 lDialogFavoriteTypesHelp2	Crear un acceso directo a un "Documento".`n`nEstablecer el nombre del menú del favorito, la ruta y varias opciones del menú.`n`nLa configuración avanzada le permite elegir una aplicación específica para iniciar el documento y añadir parámetros opcionales. 
 lDialogFavoriteTypesHelp3	Creaun acceso directo a una "Aplicación" (programa, script o archivo batch).`n`nBusque el archivo ejecutable o seleccione uno de los programas que se están ejecutando actualmente. Configurar varias opciones de menú.`n`nLos ajustes avanzados permiten seleccionar un directorio "Iniciar en" y añadir parámetros.
 lDialogFavoriteTypesHelp4	Crear un atajo hacia una de las 50 "Carpetas especiales" de Windows tales como: Bibliotecas, Mis Imágenes, Papelera, Descargas, etc.`n`nConfigure las diferentes opciones del menú. Ajustes avanzados permiten configurar las opciones de posición de la ventana y del gestor de archivos.
@@ -368,7 +368,6 @@ lDonateActionRemoveLicenseConfirm	Desea eliminar su licencia para "~1~" de esta 
 lDonateActionRenew	Renovar su licencia
 lDonateActionRenewConfirm	Reinicie ~1~ después de renovar su código de licencia.
 lDonateActionSaveLicense	Guarde su código de licencia
-lDonateCheckTitle	~1~ vez! - ~2~
 lDonateCodeExpiredMessage	Su licencia de ~1~ expiró.`n`nPuede renovar su licencia en la página web de ~1~.
 lDonateCodeExpiredTitle	Licencia expirada - ~1~
 lDonateCodeInvalidMessage	"Necesita un código de licencia para ejecutar esta versión de ~1~.`n`nPuede obtener una licencia gratuita o contribuir al desarrollo de esta aplicación mediante la compra de una licencia por un precio modesto. Para obtener más información, visite la página web de ~1~.`n`nSi ya recibió su código de licencia, seleccione ""Guardar su licencia""."
@@ -476,7 +475,6 @@ lImpExpRestartApp	Quiere relanzar ~1~ y cargra la nueva configuración ahora?
 lImpExpSectionNotFound	Contenido no encontrado en el archivo:`n`n~1~`n`nSección: [~2~]`nDescripción: ~3~
 lImpExpSelectFile	Porfavor, seleccionar ~1~ archivo.
 lImpExpSource	Origen
-lImpExpTitle	Importar / exportar la configuración - ~1~
 lImpExpUnsavedSettings	Una ventana de configración está abierta, posiblemente con cambios no guardados.`n`nQuiee cerrar las ventanas de configuración antes de importar o exportar la configuración.
 lMainMenuName	Principal
 lMenuAbout	Acerca de
@@ -670,9 +668,6 @@ lOptionsChangeFolderInDialogText	Active esta opción para permitir la navegación 
 lOptionsChangeHotkey	Modificar
 lOptionsCheck4Update	Compruebe Actualización
 lOptionsCheck4UpdateNow	comprobar de nuevo
-lOptionsControlDoublePressed	Abra el menú principal al pulsar Ctrl + Ctrl (Tecla Control presionada dos veces)
-lOptionsControlDoublePressedLeft	Uso de la tecla de Control Izquierda
-lOptionsControlDoublePressedRight	Uso de la Tecla de Control Derecha
 lOptionsDatabase	Base de datos
 lOptionsDisplayIcons	Mostrar los iconos del menú
 lOptionsDisplayMenuShortcuts	Mostrar atajos numéricos
@@ -695,7 +690,6 @@ lOptionsGeneral	General
 lOptionsGuiTitle	Opciones - ~1~ ~2~
 lOptionsHotkeyRemindersFull	Mostrar el texto completo
 lOptionsHotkeyRemindersNo	No mostrar
-lOptionsHotkeyRemindersPrompt	Avisos en el menú de Acceso Directo y Cadena Activa:
 lOptionsHotkeyRemindersPromptHotstrings	Recordatorios de cadenas en el menú:
 lOptionsHotkeyRemindersPromptShortcuts	Recordatorios de acceso directo en el menú:
 lOptionsHotkeyRemindersShort	Mostrar abreviados
@@ -706,7 +700,7 @@ lOptionsIconReplacementListInstructions	Introducir reemplazos de iconos QAP, uno
 lOptionsIconSize	Tamaño predeterminado de los iconos del menú
 lOptionsIconsManageRows	Gestión de filas Iconos de la ventana`n(0 para máximo disponible) 
 lOptionsLanguage	Idioma
-lOptionsLanguageLabels	Inglés|Francés|Alemán|Español|Portugués brasileño|Italiano|Portugués|Holandés|Korean|Simplified Chinese|Russian|Japanese
+lOptionsLanguageLabels	Inglés|Francés|Alemán|Español|Portugués brasileño|Italiano|Portugués|Holandés|Korean|Simplified Chinese|Russian|Japanese|Polish
 lOptionsMenuActiveWindow	En la ventana activa
 lOptionsMenuAdvanced	Opciones Avanzadas para Menús
 lOptionsMenuAppearance	Apariencia de los Menús
@@ -723,14 +717,13 @@ lOptionsOtherOptions	General
 lOptionsPopupFixPositionX	Posición X:
 lOptionsPopupFixPositionY	Y:
 lOptionsPopupHotkeys	Teclas de acceso rápido emergentes
-lOptionsPopupHotkeysAlternative	Teclas de acceso rápido del menú alternativo
 lOptionsPopupHotkeyTitles	Quick Access Popup Botón del mouse|Quick Access Popup Atajo de teclado|Alternativa Menú botón del ratón|Atajo de teclado alternativo Menú
 lOptionsPopupHotkeyTitlesSub	Este botón del ratón hace que se abra el menú en cualquier lugar (excepto en <a>aplicaciones excluidas</a>) y abre tu favorito o navega a tu carpeta. |Esta tecla de acceso directo abre el menú en cualquier lugar y abre tu favorito o navega a tu carpeta. |Este ratón abre un menú alternativo que ofrece varias características. Este menú puede aparecer en cualquier lugar (sin excepción). |Esta tecla de acceso directo muestra un menú alternativo que ofrece varias funciones. Este menú puede aparecer en cualquier lugar.
 lOptionsPopupMenu	Menú emergente
 lOptionsQAPTempFolder	Carpeta Temporal
 lOptionsRecentFolders	Número de elementos en el menú 
 lOptionsRecentFoldersPrompt	Recent Elementos y menús Frecuentes
-lOptionsRecentPopularLevelsMax	Número máximo de niveles de ubicaciones en los menús Recientes/Frecuentes`n (los niveles anteriores a este número se truncarán desde el principio, 0 para mantener la ubicación completa)
+lOptionsRecentPopularLevelsMax	Número máximo de niveles de ubicaciones en los menús Recientes/Frecuentes (los niveles anteriores a este número se truncarán desde el principio, 0 para mantener la ubicación completa)
 lOptionsRefreshedMenusAttached	Adjuntar todos los menús dinámicos al menú principal de QAP
 lOptionsRefreshedMenusAttachedInfo	Si habilita esta opción, puede haber un ligero retardo de actualización (dependiendo de la configuración del sistema) cada vez que aparezca el menú emergente.`n`nLa duración del retardo depende del tiempo que Windows toma para proporcionar la información refrescada requerida para construir el menú (lista de elementos recientes y espacio disponible en unidades actuales). Esta duración puede variar para cada llamada.`n`nIf deshabilite esta opción en "~1~", "~2~", "~3~", "~4~" y "~5~" menús se actualizará sólo bajo demanda y se mostrará separado del menú principal.
 lOptionsRefreshQAPMenuDebugBeep	Bip antes y después de la actualización (depurar)

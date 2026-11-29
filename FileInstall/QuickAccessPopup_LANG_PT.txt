@@ -5,7 +5,7 @@ lAboutLicenseExpires	Expira em: ~1~
 lAboutLicenseHelp	Ajuda da Gestão da Licença
 lAboutText1	~1~ ~2~ (~3~ bits)
 lAboutText2	~1~ foi escrito por Jean Lalonde usando a linguagem de programação <a href="http://ahkscript.org/">AutoHotkey</a>.
-lAboutText2a	Tradução Alemã: Edgar "Fast Edi" Hoffmann`nTradução Francesa: Jean Lalonde`nTradução Italiana: Riccardo Leone`nTradução Espanhola: kiketrucker`nTradução Brasileira: Igor Ruckert`nTradução Chinês: ilaoyao`nTradução Portuguesa: Luis Neves`nDutch translation: Ric Roggeveen`nKorean translation: Maeng Bong Kyun`nRussian translation: Wylek.ru`nJapanese translation: coolvitto`nRevisão do Inglês: (a ajuda é bem-vinda)
+lAboutText2a	Tradução Alemã: Edgar "Fast Edi" Hoffmann`nTradução Francesa: Jean Lalonde`nTradução Italiana: Riccardo Leone`nTradução Espanhola: kiketrucker`nTradução Brasileira: Igor Ruckert`nTradução Chinês: ilaoyao`nTradução Portuguesa: Luis Neves`nDutch translation: Ric Roggeveen`nKorean translation: Maeng Bong Kyun`nRussian translation: Wylek.ru`nJapanese translation: coolvitto`nPolish translation: DariuszKu
 lAboutText2b	Ícones por: <a href="https://icons8.com/">Icons8</a>`nInstalador: <a href="http://www.jrsoftware.org/isinfo.php">Inno Setup</a> por jrsoftware.org`nAutoHotkey_L v~1~
 lAboutText3	~1~ Jean Lalonde 2013-~2~`n`nQuick Access Popup is supplied under License conditions. You may obtain a copy of the License at:`n<a href="~3~">~4~</a>`nUnless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either expressed or implied. See the License for the specific language governing permissions and limitations under the License.
 lAboutText4	Suporte em <a href="http://www.quickaccesspopup.com">www.quickaccesspopup.com</a>
@@ -234,11 +234,11 @@ lDialogFavoriteType	Tipo de Favorito
 lDialogFavoriteTypeNoteApplication	Nota: Existe um novo tipo de aplicação Windows que já não usa os ficheiros executáveis tradicionais. Estas chamadas "Windows Apps" estão pré-instaladas no Windows ou foram transferidas do Windows Store. Pode adicioná-las usando o novo tipo de favorito "Windows App".
 lDialogFavoriteTypeNoteWindowsApps	Nota: "Windows Apps" é um novo tipo de aplicação Windows que já não usa os ficheiros executáveis tradicionais. Elas estão pré-instaladas no Windows ou foram transferidas do Windows Store. Se pretender adicionar ficheiros executáveis tradicionais (.exe, .com, .bat e outros ficheiros script), pode adicioná-los no tipo de favorito "Programa".
 lDialogFavoriteTypesHelp1	Criar um atalho para uma "Pasta" utilizada com frequência.`n`nDefina o nome do menu do favorito, atalho e diversas opções do menu.`n`nAs opções da Pasta 'Live' permitem actualizar o conteúdo do menu com o actual conteúdo da pasta.`n`nAs definições avançadas permitem ajustar a posição da janela e opções de gestão de ficheiros.
-lDialogFavoriteTypesHelp13	Criar uma "Amostra de Texto". Defina o título para o menu, o seu conteúdo e diversas opções do menu.`n`nNas opções avançadas, escolha "Modo Texto" para colar pedaços de texto como faria da área de transferência ou escolha "Modo Macro" para enviar fragmentos como se digitasse teclas (incluindo teclas especiais, consulte a ajuda).
-lDialogFavoriteTypesHelp14	Crie um "Menu Partilhado" para usar os favoritos em vários computadores a partir do mesmo ficheiro de definições numa localização externa. Defina o nome para o menu partilhado, a localização do ficheiro de definições externas e diversas opções.`n`nOs menus partilhados podem ser utilizados nos modos "Pessoal", "Participativo" ou "Centralizado". Pode ser definido um Catálogo de Menus Partilhados no separador "Opçõess, Várias Opções Avançadas" para facilitar a adição de menus partilhados.`n`nOs menus patilhados podem ser editados como menus normais. Só os utilizadores seleccionados podem editar menus partilhados Centralizados. Veja as perguntas frequentes (FAQ) no site para mais ajuda.
-lDialogFavoriteTypesHelp15	Crie um "Separador de Texto" para inserir cabeçalhos dando mais clareza ao seu menu.`n`nPor defeito, os separadores de texto não possuem ícone mas pode seleccionar um no separador "Opções do Menu".
-lDialogFavoriteTypesHelp16	Criar um atalho para uma "App Windows".`n`nSeleccione a App Windows da lista de apps instaladas no seu sistema.`n`nEsta lista é actualizada no arranque do QAP e a pedido do utilizador.
-lDialogFavoriteTypesHelp17	Carregue um "Comando da Área de Transferência" para modificar o texto actual contido na àrea de Transferência do Windows.`n`nSeleccione o Comando da lista de comandos disponíveis no Editor Rápido da Área de Transferência.`n`nEsta lista é actualizada no arranque do QAP e pode ser actualizada a pedido na caixa de diálogo "Adicionar Favorito".
+lDialogFavoriteTypesHelp14	Criar uma "Amostra de Texto". Defina o título para o menu, o seu conteúdo e diversas opções do menu.`n`nNas opções avançadas, escolha "Modo Texto" para colar pedaços de texto como faria da área de transferência ou escolha "Modo Macro" para enviar fragmentos como se digitasse teclas (incluindo teclas especiais, consulte a ajuda).
+lDialogFavoriteTypesHelp15	Crie um "Menu Partilhado" para usar os favoritos em vários computadores a partir do mesmo ficheiro de definições numa localização externa. Defina o nome para o menu partilhado, a localização do ficheiro de definições externas e diversas opções.`n`nOs menus partilhados podem ser utilizados nos modos "Pessoal", "Participativo" ou "Centralizado". Pode ser definido um Catálogo de Menus Partilhados no separador "Opçõess, Várias Opções Avançadas" para facilitar a adição de menus partilhados.`n`nOs menus patilhados podem ser editados como menus normais. Só os utilizadores seleccionados podem editar menus partilhados Centralizados. Veja as perguntas frequentes (FAQ) no site para mais ajuda.
+lDialogFavoriteTypesHelp16	Crie um "Separador de Texto" para inserir cabeçalhos dando mais clareza ao seu menu.`n`nPor defeito, os separadores de texto não possuem ícone mas pode seleccionar um no separador "Opções do Menu".
+lDialogFavoriteTypesHelp17	Criar um atalho para uma "App Windows".`n`nSeleccione a App Windows da lista de apps instaladas no seu sistema.`n`nEsta lista é actualizada no arranque do QAP e a pedido do utilizador.
+lDialogFavoriteTypesHelp18	Carregue um "Comando da Área de Transferência" para modificar o texto actual contido na àrea de Transferência do Windows.`n`nSeleccione o Comando da lista de comandos disponíveis no Editor Rápido da Área de Transferência.`n`nEsta lista é actualizada no arranque do QAP e pode ser actualizada a pedido na caixa de diálogo "Adicionar Favorito".
 lDialogFavoriteTypesHelp2	Criar um atalho para um "Documento".`n`nDefina o nome do menu do favorito, atalho e diversas opções do menu.`n`nAs definições avançadas permitem escolhar uma aplicação específica para abrir o documento e adicionar parâmetros opcionais.
 lDialogFavoriteTypesHelp3	Criar um atalho para uma "Aplicação" (programa, batch ou script).`n`nLocalize o ficheiro executável ou seleccione um dos programas em execução. Defina diversas opções do menu.`n`nAs definições avançadas permitem escolher uma pasta "Iniciar Em" e adicionar parâmetros.
 lDialogFavoriteTypesHelp4	Criar um atalho para uma das 50 "Pastas Especiais" predefinidas do Windows, tais como: Bibliotecas, As Minhas Imagens, Reciclagem, Transferências, etc.`n`nDefina diversas opções do menu. As definições avançadas permitem definir a posição da janela e opções de gestão de ficheiros.
@@ -491,7 +491,6 @@ lDonateActionRemoveLicenseConfirm	Deseja remover a sua licença para o "~1~" dest
 lDonateActionRenew	Renovar a sua licença
 lDonateActionRenewConfirm	Por favor, reinicie o ~1~ após renovar o seu código de licença.
 lDonateActionSaveLicense	Guardar o seu código de licença
-lDonateCheckTitle	~1~ vezes! - ~2~
 lDonateCodeExpiredMessage	A sua licença do ~1~ expirou.`n`nPode renovar a sua licença no site do ~1~.
 lDonateCodeExpiredTitle	Licença expirada - ~1~
 lDonateCodeInvalidMessage	Necessita de um código de licença para usar esta versão do ~1~.`n`nPode obter uma licença gratuíta ou contribuir para o desenvolvimento deste programa, adquirindo uma licença por um preço módico. Para mais informações, visite o site do ~1~.`n`nSe recebeu o seu código de licença, por favor seleccione "Guardar a sua licença".
@@ -676,7 +675,6 @@ lImpExpRestartApp	Deseja reiniciar ~1~ e carregar já as novas definições?
 lImpExpSectionNotFound	Conteúdo não encontrado no ficheiro:`n`n~1~`n`nSecção: [~2~]`nDescrição: ~3~
 lImpExpSelectFile	Seleccione o ficheiro ~1~
 lImpExpSource	Origem
-lImpExpTitle	Definições de Importação / Exportação - ~1~
 lImpExpUnsavedSettings	Está aberta uma janela de definições, possivelmente com alterações não guardadas.`n`nPor favor encerre antes de alternar, importar ou exportar definições.
 lImportFavoritesDescription	Abre a caixa de diálogo "~1~" com a opção "~2~" para importar os favoritos seleccionados de um ficheiro de definições do QAP num sub-menu à sua escolha.
 lMainMenuName	Principal
@@ -912,7 +910,6 @@ lOopsRunCommandTooLong	Comando demasiado longo (~1~ vs máximo ~2~)
 lOopsSelectedItemDialogBoxes	Não é possível detectar o item seleccionado em caixas de diálogo.
 lOopsSelectedItemTotalCommander	Não é possível detectar o item seleccionado nas janelas do Total Commander.
 lOopsSortOnHiddenColumns	Seleccionou um critério de ordenação de uma coluna que não é exibida actualmente na janela "Personalizar".`n`nTem que activar a opção "~1~" em "Opções, Janela Personalizar" e activar a base de dados QAP em "Opções, Base de dados".
-lOopsSortUpToSeparator	OrdenaÃ§Ã£o feita atÃ© o primeiro separador.
 lOopsTitle	~1~ (~2~)
 lOopsUnknownTargetAppName	Ocorreu um erro ao tentar abrir este favorito. Por favor, tente de novo...
 lOopsUsageDbSQLiteMissing	Ficheiros de recursos do SQLite em falta:`n`n~1~`nNão foi possível construir os menus de Itens Frequentes.
@@ -946,12 +943,8 @@ lOptionsCheck4Update	Procurar actualizações
 lOptionsCheck4UpdateNow	verificar agora
 lOptionsClipboardMaxSize	Não actualizar o menu "Área de transferência" se o seu tamanho for superior a:
 lOptionsClipboardMaxSizeDefault	(padrão 10000 bytes)
-lOptionsControlDoublePressed	Abrir o menu principal com Ctrl + Ctrl (Tecla Ctrl pressionada duas vezes)
-lOptionsControlDoublePressedLeft	Usando a tecla Control Esquerda
-lOptionsControlDoublePressedRight	Usando a tecla Control Direita
 lOptionsCustomLinksIcon	Recurso de ícone de links personalizados "ficheiro,índice" (deixe em branco para usar ícone padrão do navegador)
 lOptionsDarkMode	Suporte de modo escuro
-lOptionsDarkModeMenus	Suporte de modo escuro para os menus
 lOptionsDatabase	Base de dados
 lOptionsDisplayIcons	Exibir Ícones do Menu
 lOptionsDisplayMenuShortcuts	Exibir Atalhos Numéricos do Menu
@@ -982,7 +975,6 @@ lOptionsGeneral	Geral
 lOptionsGuiTitle	Opções - ~1~ ~2~
 lOptionsHotkeyRemindersFull	Exibir texto completo
 lOptionsHotkeyRemindersNo	Não exibir
-lOptionsHotkeyRemindersPrompt	Lembretes de Combinação e cadeia de substituição no menu:
 lOptionsHotkeyRemindersPromptHotstrings	Lembretes de cadeias de substituição no menu:
 lOptionsHotkeyRemindersPromptShortcuts	Lembretes de atalhos no menu:
 lOptionsHotkeyRemindersShort	Exibir nomes abreviados
@@ -1002,7 +994,7 @@ lOptionsIconsManageRows	Gerir linhas da janela de ícones (0 máx. espaço disponív
 lOptionsKeepExtensionInShortName	Manter extensão do ficheiro nas abreviaturas dos favoritos
 lOptionsLabelsFontSize	Tamanho da letra das etiquetas
 lOptionsLanguage	Idioma
-lOptionsLanguageLabels	Inglês|Francês|Alemão|Espanhol|Brasileiro|Italiano|Português|Holandês|Korean|Simplified Chinese|Russian|Japanese
+lOptionsLanguageLabels	Inglês|Francês|Alemão|Espanhol|Brasileiro|Italiano|Português|Holandês|Korean|Simplified Chinese|Russian|Japanese|Polish
 lOptionsLaunchAdvancedQAPTitle	Carregar o Quick Access Popup
 lOptionsListFontName	Tipo de letra para a lista de favoritos
 lOptionsListFontSize	Tamanho da letra da lista de Favoritos
@@ -1030,14 +1022,12 @@ lOptionsOtherOptions	Geral
 lOptionsPopupFixPositionX	Posição X:
 lOptionsPopupFixPositionY	Y:
 lOptionsPopupHotkeys	Teclas de atalho emergentes
-lOptionsPopupHotkeysAlternative	Teclas de atalho do Menu Alternativo
 lOptionsPopupHotkeyTitles	Quick Access Popup Botão do rato|Quick Access Popup Atalho teclado|Menu Alternativo Botão do rato|Menu Alternativo Atalho teclado
 lOptionsPopupHotkeyTitlesSub	Este botão do rato mostra o menu em toda a parte (excepto nas <a>aplicações excluídas</a>) e abre os seus favoritos ou navega para a sua pasta.|Esta tecla de atalho mostra o menu em toda a parte e abre os seus favoritos ou navega para a sua pasta.|Este botão do rato exibe um menu aternativo disponibilizando diversas funções. Este menu pode ser aberto em toda a parte (sem excepções).|Esta tecla de atalho exibe um menu aternativo disponibilizando diversas funções. Este menu pode ser aberto em toda a parte.
 lOptionsPopupMenu	Menu Emergente
 lOptionsQAPconnectIntro	QAPconnect é uma interface que oferece suporte parcial para uma lista de cerca de 25 gestores de ficheiros.
 lOptionsQAPTempFolder	Pasta Temporária
 lOptionsQuickAddSnippetSubmenu	Sub-menu para ~1~
-lOptionsQuickLaunchDropdownRows	NÃºmero de linhas na lista pendente
 lOptionsQuickLaunchExtended	Procura alargada (todas as propriedades da procura)
 lOptionsQuickLaunchFontName	Tipo de letra para a lista de inÃ­cio rÃ¡pido
 lOptionsQuickLaunchFontSize	Tamanho da letra da lista de inicialização rápida
@@ -1047,7 +1037,7 @@ lOptionsQuickLaunchRows	Numero de linhas do resultado da procura
 lOptionsQuickLaunchTitle	Opções "Inicialização Rápida"
 lOptionsRecentFolders	Número de itens em menus
 lOptionsRecentFoldersPrompt	Menus de Itens Frequentes e Itens Recentes:
-lOptionsRecentPopularLevelsMax	Número máximo de níveis de caminhos nos menus Recentes/Frequentes`n(os níveis excedentes serão truncados a partir do início, 0 para manter caminho completo)
+lOptionsRecentPopularLevelsMax	Número máximo de níveis de caminhos nos menus Recentes/Frequentes (os níveis excedentes serão truncados a partir do início, 0 para manter caminho completo)
 lOptionsRefreshedMenusAttached	Anexar todos os menus dinÃ¢micos ao menu principal do QAP
 lOptionsRefreshedMenusAttachedInfo	Se activar esta opção, pode ocorrer um ligeiro atraso na actualização (dependendo da configuração do seu sistema) cada vez que exibir o menu emergente.`n`nA duração do atraso depende do tempo que o Windows leva a fornecer a informação de actualização necessária para a construção do menu (lista de itens recentes e espaço disponível nas unidades actuais). Esta duração pode variar em cada caso.`n`nSe desactivar esta opção, os menus "~1~", "~2~", "~3~", "~4~" e "~5~" serão actualizados apenas a pedido e exibidos separadamente do menu principal.
 lOptionsRefreshQAPconnectList	Actualizar lista de programas
