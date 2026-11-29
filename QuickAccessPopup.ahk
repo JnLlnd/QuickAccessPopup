@@ -15164,6 +15164,67 @@ return
 
 
 ;------------------------------------------------------------
+TaskMenuMarkDone:
+; "Mark as done" item at the bottom of a task menu: set the task status to Done with its end date, save favorites, reload and rebuild menus
+;------------------------------------------------------------
+
+; if Settings window has unsaved changes, ask to save them first (or cancel)
+if SettingsUnsaved()
+	if SettingsNotSavedReturn()
+		return
+
+; A_ThisMenu is the task's menu path, the task properties are in the Container.Item of this menu in its parent menu
+oTaskItem := (o_Containers.AA.HasKey(A_ThisMenu) ? o_Containers.AA[A_ThisMenu].GetContainerItem() : "")
+if !IsObject(oTaskItem) or (oTaskItem.AA.strFavoriteType <> "Task") ; by safety
+{
+	oTaskItem := ""
+	return
+}
+
+; refuse if the task is in a read-only shared menu
+oTaskParentMenu := oTaskItem.AA.oParentMenu
+while IsObject(oTaskParentMenu)
+{
+	if (oTaskParentMenu.AA.strMenuType = "External") and ExternalMenuIsReadOnly(oTaskParentMenu.AA.strMenuExternalSettingsPath)
+	{
+		Oops(0, o_L["DialogTaskMarkDoneReadOnly"], oTaskItem.AA.strFavoriteName)
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		return
+	}
+	oTaskParentMenu := oTaskParentMenu.AA.oParentMenu
+}
+
+oTaskItem.AA.strTaskStatus := "Done"
+oTaskItem.AA.strTaskEndDate := GetTaskEndDate("Done", oTaskItem.AA.strTaskEndDate) ; now if no end date yet
+
+; save all favorites to ini file, reload favorites objects and rebuild menus (as for Express save)
+strTaskMenuInGuiTemp := o_MenuInGui.AA.strMenuPath
+Gosub, GuiSaveAndDoNothing
+
+; if Settings window is open, refresh its list with the reloaded menus objects
+WinGet, intTaskGuiStyleTemp, Style, %g_strGuiFullTitle%
+if (intTaskGuiStyleTemp & 0x10000000) ; WS_VISIBLE
+{
+	if SearchIsVisible()
+		gosub, LoadFavoritesInGui ; reload the search result with refreshed menus objects
+	else
+	{
+		o_MenuInGui := (o_Containers.AA.HasKey(strTaskMenuInGuiTemp) ? o_Containers.AA[strTaskMenuInGuiTemp] : o_MainMenu)
+		gosub, LoadFavoritesInGui
+	}
+}
+
+oTaskItem := ""
+oTaskParentMenu := ""
+strTaskMenuInGuiTemp := ""
+intTaskGuiStyleTemp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 GuiFavoriteTabLiveFolderOptions:
 ;------------------------------------------------------------
 
@@ -34867,7 +34928,7 @@ class Container
 		{
 			this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromEditThisMenu", "iconEditFavorite")
 			Menu, % this.AA.strMenuPath, Add
-			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "GuiShowFromEditThisMenu", "iconTaskMenuMarkDone ") ; ##### adapt action to mark done
+			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconTaskMenuEditTask ") ; ##### adapt action to edit task
 		}
 		else
