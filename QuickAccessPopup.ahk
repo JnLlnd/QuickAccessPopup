@@ -14028,6 +14028,9 @@ Gosub, GuiFavoriteIconDefault ; init default icon now that f_strFavoriteLocation
 
 Gosub, GuiFavoriteTabMenuOptions
 
+if InStr(g_strTabsList, o_L["DialogAddFavoriteTabsTask"])
+	Gosub, GuiFavoriteTabTaskOptions
+
 if InStr(g_strTabsList, o_L["DialogAddFavoriteTabsLive"])
 	Gosub, GuiFavoriteTabLiveFolderOptions
 
@@ -14130,7 +14133,9 @@ BuildTabsList(strFavoriteType, blnIsGroupMember)
 
 	; 1 Basic Settings, 2 Menu Options, 3 Window Options, 4 Advanced Settings
 	strTabsList := " " . g_objFavoriteGuiTabs[1] . " | " . (blnIsGroupMember ? o_L["DialogGroupMemberOptions"] : g_objFavoriteGuiTabs[2])
-	
+
+	if (strFavoriteType = "Task")
+		strTabsList .= " | " . o_L["DialogAddFavoriteTabsTask"] ; must stay right after Menu Options
 	if (strFavoriteType = "Folder")
 		strTabsList .= " | " . o_L["DialogAddFavoriteTabsLive"]
 	if (InStr("|" . g_strTypesForTabWindowOptions . "|", "|" . strFavoriteType . "|")
@@ -15054,6 +15059,105 @@ else
 strParentMenu := ""
 strUrl := ""
 blnConditionsVisible := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GuiFavoriteTabTaskOptions:
+;------------------------------------------------------------
+
+Gui, 2:Tab, % ++intTabNumber
+
+; initial values from the edited task (empty when adding a new task)
+; dates in YYYYMMDDHH24MISS format, a time 000000 means "no time"
+strTaskStartDateTemp := o_EditedFavorite.AA.strTaskStartDate
+strTaskDueDateTemp := o_EditedFavorite.AA.strTaskDueDate
+strTaskStatusTemp := o_EditedFavorite.AA.strTaskStatus ; Upcoming, InProgress or Overdue (automatic), Done or Abandoned (manual)
+g_strNewTaskEndDate := o_EditedFavorite.AA.strTaskEndDate ; kept in a global variable to be updated by TaskStatusChanged and used when saving
+
+; start and due dates: separate date and time controls, each can be left empty (checkbox from ChooseNone)
+; time controls are disabled when their date is empty, automatic status label updated when dates change (see TaskDatesChanged)
+Gui, 2:Add, Text, x20 y50, % o_L["DialogTaskStartDate"]
+Gui, 2:Add, DateTime, % "x20 y+5 w200 vf_dtTaskStartDate gTaskDatesChanged " . GetTaskDateTimeChooseOption(strTaskStartDateTemp, false), LongDate
+Gui, 2:Add, DateTime, % "x+10 yp w120 vf_dtTaskStartTime gTaskDatesChanged " . GetTaskDateTimeChooseOption(strTaskStartDateTemp, true), Time
+
+Gui, 2:Add, Text, x20 y+15, % o_L["DialogTaskDueDate"]
+Gui, 2:Add, DateTime, % "x20 y+5 w200 vf_dtTaskDueDate gTaskDatesChanged " . GetTaskDateTimeChooseOption(strTaskDueDateTemp, false), LongDate
+Gui, 2:Add, DateTime, % "x+10 yp w120 vf_dtTaskDueTime gTaskDatesChanged " . GetTaskDateTimeChooseOption(strTaskDueDateTemp, true), Time
+
+Gui, 2:Add, Text, x20 y+5 w500 cGray, % o_L["DialogTaskDatesHelp"]
+
+; status: automatic (computed by UpdateTaskStatus) or set manually to Done or Abandoned
+Gui, 2:Add, Text, x20 y+20, % o_L["DialogTaskStatus"]
+Gui, 2:Add, Radio, % "x20 y+5 w500 vf_radTaskStatus1 Group gTaskStatusChanged " . (InStr("|Done|Abandoned|", "|" . strTaskStatusTemp . "|") ? "" : "Checked")
+	, % o_L["DialogTaskStatusAutomatic"]
+Gui, 2:Add, Radio, % "x20 y+5 w500 vf_radTaskStatus2 gTaskStatusChanged " . (strTaskStatusTemp = "Done" ? "Checked" : ""), % o_L["DialogTaskStatusDone"]
+Gui, 2:Add, Radio, % "x20 y+5 w500 vf_radTaskStatus3 gTaskStatusChanged " . (strTaskStatusTemp = "Abandoned" ? "Checked" : ""), % o_L["DialogTaskStatusAbandoned"]
+
+; end date: read-only, set when status becomes Done or Abandoned, cleared when back to automatic
+Gui, 2:Add, Text, x20 y+15, % o_L["DialogTaskEndDate"]
+Gui, 2:Add, Text, x+5 yp w400 vf_lblTaskEndDate, % GetTaskEndDateLabel(g_strNewTaskEndDate)
+
+; category: free text or choice among existing categories, "|" not allowed
+Gui, 2:Add, Text, x20 y+20, % o_L["DialogTaskCategory"]
+Gui, 2:Font, , %g_strEditControlsFontName%
+Gui, 2:Add, ComboBox, x20 y+5 w300 vf_strTaskCategory, % GetTaskCategoriesList()
+Gui, 2:Font
+GuiControl, 2:Text, f_strTaskCategory, % o_EditedFavorite.AA.strTaskCategory ; set the edit field even if the category is not in the list
+
+strTaskStartDateTemp := ""
+strTaskDueDateTemp := ""
+strTaskStatusTemp := ""
+
+Gosub, TaskDatesChanged ; init time controls state and automatic status label
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskDatesChanged:
+;------------------------------------------------------------
+
+; DateTime controls with ChooseNone return an empty value when unchecked
+GuiControlGet, strTaskStartDateTemp, 2:, f_dtTaskStartDate
+GuiControlGet, strTaskStartTimeTemp, 2:, f_dtTaskStartTime
+GuiControlGet, strTaskDueDateTemp, 2:, f_dtTaskDueDate
+GuiControlGet, strTaskDueTimeTemp, 2:, f_dtTaskDueTime
+
+; a time without date is not allowed
+GuiControl, % "2:Enable" . (StrLen(strTaskStartDateTemp) ? 1 : 0), f_dtTaskStartTime
+GuiControl, % "2:Enable" . (StrLen(strTaskDueDateTemp) ? 1 : 0), f_dtTaskDueTime
+
+GuiControl, 2:, f_radTaskStatus1, % L(o_L["DialogTaskStatusAutomatic"]
+	, GetTaskStatusLabel(UpdateTaskStatus("", GetTaskDateTimeFromControls(strTaskStartDateTemp, strTaskStartTimeTemp)
+	, GetTaskDateTimeFromControls(strTaskDueDateTemp, strTaskDueTimeTemp))))
+
+strTaskStartDateTemp := ""
+strTaskStartTimeTemp := ""
+strTaskDueDateTemp := ""
+strTaskDueTimeTemp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskStatusChanged:
+;------------------------------------------------------------
+
+GuiControlGet, blnTaskStatusDoneTemp, 2:, f_radTaskStatus2
+GuiControlGet, blnTaskStatusAbandonedTemp, 2:, f_radTaskStatus3
+
+; if the end date was cleared during this edit (back to automatic), restore the original end date (o_EditedFavorite is not changed before saving)
+g_strNewTaskEndDate := GetTaskEndDate((blnTaskStatusDoneTemp ? "Done" : (blnTaskStatusAbandonedTemp ? "Abandoned" : ""))
+	, (StrLen(g_strNewTaskEndDate) ? g_strNewTaskEndDate : o_EditedFavorite.AA.strTaskEndDate))
+GuiControl, 2:, f_lblTaskEndDate, % GetTaskEndDateLabel(g_strNewTaskEndDate)
+
+blnTaskStatusDoneTemp := ""
+blnTaskStatusAbandonedTemp := ""
 
 return
 ;------------------------------------------------------------
@@ -18653,6 +18757,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave", "|" . strThisLabel) 
 	blnRadioButtonValue := ""
 	oNewFavoriteMenu := ""
 	g_intNewSortCriteria := ""
+	g_strNewTaskEndDate := ""
 	saSnippetOptionsTemp := ""
 	
 	; make sure all gui variables are flushed before next fav add or edit
@@ -27995,11 +28100,96 @@ UpdateTaskStatus(strStatus, strStartDate, strDueDate)
 	if StrLen(strStatus) and InStr("Abandoned|Done|", strStatus . "|")
 		return strStatus
 
-	if StrLen(strDueDate) and (A_Now > strDueDate)
+	; a due date without time (000000) means the end of the due day
+	if StrLen(strDueDate) and (A_Now > (SubStr(strDueDate, 9, 6) = "000000" ? SubStr(strDueDate, 1, 8) . "235959" : strDueDate))
 		return "Overdue"
 	if StrLen(strStartDate) and (A_Now < strStartDate)
 		return "Upcoming"
 	return "InProgress"
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetTaskStatusLabel(strStatus)
+; return the translated label of a task status (Upcoming, InProgress, Overdue, Done or Abandoned)
+;------------------------------------------------------------
+{
+	return o_L["DialogTaskStatus" . strStatus]
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetTaskDateTimeFromControls(strDate, strTime)
+; return a task date-time YYYYMMDDHH24MISS from the values of a date and a time DateTime controls
+; return empty if no date, time 000000 if no time (time without date is ignored)
+;------------------------------------------------------------
+{
+	if !StrLen(strDate)
+		return ""
+	return SubStr(strDate, 1, 8) . (StrLen(strTime) ? SubStr(strTime, 9, 6) : "000000")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetTaskDateTimeChooseOption(strDateTime, blnTimeControl)
+; return the Choose option to init a date or a time DateTime control from a task date-time YYYYMMDDHH24MISS
+; ChooseNone (unchecked checkbox) if no date or, for the time control, if time is 000000 (no time)
+;------------------------------------------------------------
+{
+	if !StrLen(strDateTime) or (blnTimeControl and SubStr(strDateTime, 9, 6) = "000000")
+		return "ChooseNone"
+	return "2 Choose" . strDateTime ; option 2 adds the checkbox allowing to empty the value (implicit with ChooseNone)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetTaskCategoriesList()
+; return the categories of all tasks in all containers, sorted, without duplicates (case insensitive), pipe-delimited for a ComboBox
+;------------------------------------------------------------
+{
+	aaCategories := Object() ; keys are case insensitive in AHK v1 objects
+	for strMenuName, oContainer in o_Containers.AA
+		if (oContainer.AA.strMenuType <> "Search") ; skip search results containing items already found in their own container
+			for intIndex, oItem in oContainer.SA
+				if (oItem.AA.strFavoriteType = "Task") and StrLen(oItem.AA.strTaskCategory)
+					aaCategories[oItem.AA.strTaskCategory] := ""
+
+	for strCategory in aaCategories ; already sorted alphabetically (case insensitive) by AHK object keys enumeration
+		strList .= "|" . strCategory
+
+	return SubStr(strList, 2) ; remove first pipe
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetTaskEndDate(strStatus, strCurrentEndDate)
+; return the task end date-time YYYYMMDDHH24MISS according to the new status (used in Task Options tab and when marking a task done)
+; - Done or Abandoned: keep the current end date if any (for example from Done to Abandoned), else now
+; - automatic status (empty, Upcoming, InProgress or Overdue): no end date
+;------------------------------------------------------------
+{
+	if (strStatus = "Done" or strStatus = "Abandoned")
+		return (StrLen(strCurrentEndDate) ? strCurrentEndDate : A_Now)
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetTaskEndDateLabel(strEndDate)
+; return the end date-time YYYYMMDDHH24MISS formatted for display in the Task Options tab, or a note if empty
+;------------------------------------------------------------
+{
+	if !StrLen(strEndDate)
+		return o_L["DialogTaskEndDateNone"]
+	FormatTime, strEndDateLabel, %strEndDate%, LongDate
+	FormatTime, strEndTimeLabel, %strEndDate%, Time
+	return strEndDateLabel . " " . strEndTimeLabel
 }
 ;------------------------------------------------------------
 
