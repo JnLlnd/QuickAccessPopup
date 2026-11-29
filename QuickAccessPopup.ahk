@@ -18527,6 +18527,19 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		
 		o_EditedFavorite.AA.strFavoriteArguments := ProcessMenuIconsSize(f_drpMenuIconsSize) ; store menu icons size in strFavoriteArguments
 		o_EditedFavorite.AA.blnReopenAfterLaunchingItem := f_blnReopenAfterLaunchingItem ; see also for groups above
+
+		; task properties from Task Options tab, only when saved from the dialog box (f_ variables are empty otherwise)
+		if (o_EditedFavorite.AA.strFavoriteType = "Task")
+			and InStr("|GuiAddFavoriteSave|GuiEditFavoriteSave|GuiCopyFavoriteSave|", "|" . strThisLabel . "|")
+		{
+			o_EditedFavorite.AA.strTaskStartDate := GetTaskDateTimeFromControls(f_dtTaskStartDate, f_dtTaskStartTime)
+			o_EditedFavorite.AA.strTaskDueDate := GetTaskDateTimeFromControls(f_dtTaskDueDate, f_dtTaskDueTime)
+			; Done or Abandoned set manually, else automatic status according to dates
+			o_EditedFavorite.AA.strTaskStatus := UpdateTaskStatus((f_radTaskStatus2 ? "Done" : (f_radTaskStatus3 ? "Abandoned" : ""))
+				, o_EditedFavorite.AA.strTaskStartDate, o_EditedFavorite.AA.strTaskDueDate)
+			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" refused in GuiAddFavoriteSaveValidate
+			o_EditedFavorite.AA.strTaskEndDate := g_strNewTaskEndDate ; set or cleared by TaskStatusChanged
+		}
 	}
 	else ; not a container
 		o_EditedFavorite.AA.strFavoriteArguments := f_strFavoriteArguments ; only non-containers have arguments
@@ -19100,6 +19113,32 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		else
 			; if content of gui is "display", encode it to make it ready for saving to ini file
 			strNewFavoriteLocation := (g_strSnippetFormat = "display" ? EncodeSnippet(strNewFavoriteLocation) : strNewFavoriteLocation)
+	}
+
+	if (o_EditedFavorite.AA.strFavoriteType = "Task") and InStr(f_strTaskCategory, "|")
+	{
+		Oops(2, o_L["DialogTaskCategoryNoPipe"])
+		g_blnAbortSave := true
+		return
+	}
+
+	if (o_EditedFavorite.AA.strFavoriteType = "Task")
+	{
+		; due date cannot be before start date, a due date without time (000000) means the end of the due day (as in UpdateTaskStatus)
+		strTaskStartDateTemp := GetTaskDateTimeFromControls(f_dtTaskStartDate, f_dtTaskStartTime)
+		strTaskDueDateTemp := GetTaskDateTimeFromControls(f_dtTaskDueDate, f_dtTaskDueTime)
+		if (SubStr(strTaskDueDateTemp, 9, 6) = "000000")
+			strTaskDueDateTemp := SubStr(strTaskDueDateTemp, 1, 8) . "235959"
+		blnTaskDueBeforeStartTemp := (StrLen(strTaskStartDateTemp) and StrLen(strTaskDueDateTemp) and (strTaskDueDateTemp < strTaskStartDateTemp))
+		strTaskStartDateTemp := ""
+		strTaskDueDateTemp := ""
+		if (blnTaskDueBeforeStartTemp)
+		{
+			blnTaskDueBeforeStartTemp := ""
+			Oops(2, o_L["DialogTaskDueBeforeStart"])
+			g_blnAbortSave := true
+			return
+		}
 	}
 
 	if (o_EditedFavorite.AA.strFavoriteType = "FTP" and SubStr(strNewFavoriteLocation, 1, 6) <> "ftp://")
