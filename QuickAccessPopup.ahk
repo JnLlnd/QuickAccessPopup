@@ -3559,7 +3559,7 @@ Version BETA: 9.0.9.1 (2018-05-22)
 - add favorite type "Windows App"
 - add menu "My Windows Apps" at the end of Main menu, if it is not already built;
 - add QAP Feature "List Applications" used to analyse properties of currently open applications and windows (for debugging use)
-- implement KeepThisWIndow for Switch menu, Close all windows and Add application (list of running apps)
+- implement KeepThisWIndow for Switch menu, Close all# windows and Add application (list of running apps)
 
 Version: 9.0.4 (2018-05-20)
 - fix bug subfolders of Live folders are now also sorted according to Live folder's options
@@ -6076,6 +6076,9 @@ g_aaPressCount["~LCtrl"] := g_aaPressCount["~RCtrl"] := g_aaPressCount["~RButton
 global g_intTickCountCheckboxPrev := 0 ; used to monitor double click on listview checkbox 
 global g_intFavoriteDisabledPrev := "" ; used to monitor double click on listview checkbox 
 
+global g_strTasksDateFormatCodes := "ShortDate|LongDate|Custom"
+global g_strTasksTimeFormatCodes := "Default|Custom"
+
 ;---------------------------------
 ; Used in SelectIcon()
 global SI_intPickIconCols := 10 ; 20
@@ -7161,6 +7164,12 @@ o_Settings.ReadIniOption("Menu", "intRecentPopularLevelsMax", "RecentPopularLeve
 o_Settings.ReadIniOption("Menu", "intNbLastActions", "NbLastActions", 10, "MenuAppearance", "f_lblNbLastActionsMaxTitle|f_lblNbLastActionsMax|f_intNbLastActionsMaxEdit|f_intNbLastActions") ; g_intNbLastActions
 o_Settings.ReadIniOption("Menu", "blnAddCustomizeThisMenu", "AddCustomizeThisMenu", 1, "MenuAppearance", "f_blnAddCustomizeThisMenu")
 o_Settings.ReadIniOption("Menu", "blnAddCloseToDynamicMenus", "AddCloseToDynamicMenus", 1, "MenuAppearance", "f_blnAddCloseToDynamicMenus") ; g_blnAddCloseToDynamicMenus, now not only for dynamic menus
+o_Settings.ReadIniOption("Menu", "blnTasksHideCompleted", "TasksHideCompleted", 1, "MenuAppearance", "f_lblTasksOptions|f_lnkTasksOptionsHelp|f_blnTasksHideCompleted")
+o_Settings.ReadIniOption("Menu", "blnTasksAddDate", "TasksAddDate", 1, "MenuAppearance", "f_blnTasksAddDate")
+o_Settings.ReadIniOption("Menu", "strTasksDateFormat", "TasksDateFormat", "ShortDate", "MenuAppearance", "f_lblTasksDateFormat|f_drpTasksDateFormat|f_strTasksDateFormatCustom") ; a code from g_strTasksDateFormatCodes or a custom format
+o_Settings.ReadIniOption("Menu", "blnTasksAddTime", "TasksAddTime", 0, "MenuAppearance", "f_blnTasksAddTime")
+o_Settings.ReadIniOption("Menu", "strTasksTimeFormat", "TasksTimeFormat", "Time", "MenuAppearance", "f_lblTasksTimeFormat|f_drpTasksTimeFormat|f_strTasksTimeFormatCustom") ; "Time" (default) or a custom format
+o_Settings.ReadIniOption("Menu", "blnTasksAddBothDates", "TasksAddBothDates", 0, "MenuAppearance", "f_blnTasksAddBothDates")
 
 ; Group PopupMenu
 o_Settings.ReadIniOption("MenuPopup", "intPopupMenuPosition", "PopupMenuPosition", 1, "PopupMenu", "f_radPopupMenuPositionTitle|f_radPopupMenuPosition1|f_radPopupMenuPosition2|f_radPopupMenuPosition3") ; g_intPopupMenuPosition
@@ -7245,16 +7254,6 @@ o_Settings.ReadIniOption("MenuPopup", "blnOpenMenuOnTaskbar", "OpenMenuOnTaskbar
 o_Settings.ReadIniOption("MenuAdvanced", "intClipboardMaxSize", "ClipboardMaxSize", 10000, "MenuAdvanced", "f_lblClipboardMaxSize|f_lblClipboardMaxSizeDefault|f_intClipboardMaxSize") ; default 10000 chars ; g_intClipboardMaxSize
 o_Settings.ReadIniOption("MenuAdvanced", "blnShowAdvancedSettingsMenusItems", "ShowAdvancedSettingsMenusItems", 0, "MenuAdvanced", "f_blnShowAdvancedSettingsMenusItems")
 o_Settings.ReadIniOption("MenuAdvanced", "intMovePointerAfterHotkeyKeyboard", "MovePointerAfterHotkeyKeyboard", 1, "MenuAdvanced") ; move pointer if value > 0, also duration in ms of pause before showing the menu; #### add visible field if required
-/* Keep for Options gui
-o_L["OptionsTasksAddDate"] := "Add date to menu labels"
-o_L["OptionsTasksAddBothDates"] := "Add start and due dates to menu labels" *** disable if AddDate are disabled
-o_L["OptionsTasksAddTime"] := "Add time to menu labels" *** diusable if AddDate is disabled
-o_L["OptionsTasksHideCompleted"] := "Hide completed tasks in menus"
-*/
-o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddDate", "TasksAddDate", 1, "MenuAdvanced")
-o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddTime", "TasksAddTime", 0, "MenuAdvanced")
-o_Settings.ReadIniOption("MenuAdvanced", "blnTasksAddBothDates", "TasksAddBothDates", 0, "MenuAdvanced")
-o_Settings.ReadIniOption("MenuAdvanced", "blnTasksHideCompleted", "TasksHideCompleted", 1, "MenuAdvanced")
 
 ; Group AdvancedLaunch
 o_Settings.ReadIniOption("LaunchAdvanced", "blnRunAsAdmin", "RunAsAdmin", 0, "AdvancedLaunch", "f_lblOptionsLaunchAdvancedQAPTitle|f_blnRunAsAdmin|f_picRunAsAdmin") ; default false, if true reload QAP as admin ; g_blnRunAsAdmin
@@ -10317,77 +10316,132 @@ if ((arrPosY + arrPosH) > g_intOptionsFooterY)
 ; === MenuAppearance ===
 
 ; HotkeyRemindersShortcuts (col 1)
-Gui, 2:Add, Text, y%intGroupItemsY% x%g_intGroupItemsX% w230 hidden vf_lblHotkeyRemindersShortcuts, % o_L["OptionsHotkeyRemindersPromptShortcuts"]
-Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsX . " w230 hidden vf_radHotkeyRemindersShortcuts1 Group gHotkeyRemindersClicked "
+Gui, 2:Add, Text, y%intGroupItemsY% x%g_intGroupItemsX% w290 hidden vf_lblHotkeyRemindersShortcuts, % o_L["OptionsHotkeyRemindersPromptShortcuts"]
+Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsX . " w290 hidden vf_radHotkeyRemindersShortcuts1 Group gHotkeyRemindersClicked "
 	. (o_Settings.Menu.intHotkeyRemindersShortcuts.IniValue = 1 ? "Checked" : ""), % o_L["OptionsHotkeyRemindersNo"]
-Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsX . " w230 hidden vf_radHotkeyRemindersShortcuts2 gHotkeyRemindersClicked "
+Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsX . " w290 hidden vf_radHotkeyRemindersShortcuts2 gHotkeyRemindersClicked "
 	. (o_Settings.Menu.intHotkeyRemindersShortcuts.IniValue = 2 ? "Checked" : ""), % o_L["OptionsHotkeyRemindersShort"]
-Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsX . " w230 hidden vf_radHotkeyRemindersShortcuts3 gHotkeyRemindersClicked "
+Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsX . " w290 hidden vf_radHotkeyRemindersShortcuts3 gHotkeyRemindersClicked "
 	. (o_Settings.Menu.intHotkeyRemindersShortcuts.IniValue = 3 ? "Checked" : ""), % o_L["OptionsHotkeyRemindersFull"]
 
 ; HotkeyRemindersRightAlignShortcuts
-Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab2X% w230 hidden vf_blnHotkeyRemindersRightAlignShortcuts gGuiOptionsGroupChanged, % o_L["HotkeyRemindersRightAlign"]
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab2X% w290 hidden vf_blnHotkeyRemindersRightAlignShortcuts gGuiOptionsGroupChanged, % o_L["HotkeyRemindersRightAlign"]
 GuiControl, , f_blnHotkeyRemindersRightAlignShortcuts, % (o_Settings.Menu.blnHotkeyRemindersRightAlignShortcuts.IniValue = true)
 
 ; HotkeyRemindersHotstrings (col 2)
-Gui, 2:Add, Text, y%intGroupItemsY% x%g_intGroupItemsTab4X% w300 hidden vf_lblHotkeyRemindersHotstrings, % o_L["OptionsHotkeyRemindersPromptHotstrings"]
-Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsTab4X . " w300 hidden vf_radHotkeyRemindersHotstrings1 Group gHotkeyRemindersClicked "
+Gui, 2:Add, Text, y%intGroupItemsY% x%g_intGroupItemsTab6X% w280 hidden vf_lblHotkeyRemindersHotstrings, % o_L["OptionsHotkeyRemindersPromptHotstrings"]
+Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsTab6X . " w280 hidden vf_radHotkeyRemindersHotstrings1 Group gHotkeyRemindersClicked "
 	. (o_Settings.Menu.intHotkeyRemindersHotstrings.IniValue = 1 ? "Checked" : ""), % o_L["OptionsHotkeyRemindersNo"]
-Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsTab4X . " w300 hidden vf_radHotkeyRemindersHotstrings2 gHotkeyRemindersClicked "
+Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsTab6X . " w280 hidden vf_radHotkeyRemindersHotstrings2 gHotkeyRemindersClicked "
 	. (o_Settings.Menu.intHotkeyRemindersHotstrings.IniValue = 2 ? "Checked" : ""), % o_L["OptionsHotkeyRemindersShort"]
-Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsTab4X . " w300 hidden vf_radHotkeyRemindersHotstrings3 gHotkeyRemindersClicked "
+Gui, 2:Add, Radio, % "y+5 x" . g_intGroupItemsTab6X . " w280 hidden vf_radHotkeyRemindersHotstrings3 gHotkeyRemindersClicked "
 	. (o_Settings.Menu.intHotkeyRemindersHotstrings.IniValue = 3 ? "Checked" : ""), % o_L["OptionsHotkeyRemindersFull"]
 
 ; HotkeyRemindersRightAlignHotstrings
-Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab5X% w300 hidden vf_blnHotkeyRemindersRightAlignHotstrings gGuiOptionsGroupChanged, % o_L["HotkeyRemindersRightAlign"]
+Gui, 2:Add, CheckBox, % "y+10 x" . (g_intGroupItemsTab6X + 10) . " w270 hidden vf_blnHotkeyRemindersRightAlignHotstrings gGuiOptionsGroupChanged", % o_L["HotkeyRemindersRightAlign"]
 GuiControl, , f_blnHotkeyRemindersRightAlignHotstrings, % (o_Settings.Menu.blnHotkeyRemindersRightAlignHotstrings.IniValue = true)
 
 Gosub, HotkeyRemindersClickedInit ; update for Shortcuts and Hotstrings
 
+; from DisplayMenuShortcuts, menu options are in col 2 (at g_intGroupItemsTab6X) and tasks options in col 1 (at g_intGroupItemsX), both 280 px wide
+
 ; DisplayMenuShortcuts
-Gui, 2:Add, CheckBox, y+15 x%g_intGroupItemsX% w500 vf_blnDisplayNumericShortcuts gDisplayMenuShortcutsClicked hidden, % o_L["OptionsDisplayMenuShortcuts"]
+Gui, 2:Add, CheckBox, y+15 x%g_intGroupItemsTab6X% w280 vf_blnDisplayNumericShortcuts gDisplayMenuShortcutsClicked hidden, % o_L["OptionsDisplayMenuShortcuts"]
 GuiControl, , f_blnDisplayNumericShortcuts, % (o_Settings.Menu.blnDisplayNumericShortcuts.IniValue = true)
+GuiControlGet, arrPos, Pos, f_blnDisplayNumericShortcuts
+intMenuAppearanceSplitY := arrPosY ; Y position of first item of col 1 (tasks options)
 
 ; DisplayMenuShortcutsFromOne
-Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab2X% w300 vf_blnDisplayNumericShortcutsFromOne gGuiOptionsGroupChanged hidden, % o_L["OptionsDisplayMenuShortcutsFromOne"]
+Gui, 2:Add, CheckBox, % "y+10 x" . (g_intGroupItemsTab6X + 20) . " w260 vf_blnDisplayNumericShortcutsFromOne gGuiOptionsGroupChanged hidden", % o_L["OptionsDisplayMenuShortcutsFromOne"] ; 260 = 280 - indent 20
 GuiControl, , f_blnDisplayNumericShortcutsFromOne, % (o_Settings.Menu.blnDisplayNumericShortcutsFromOne.IniValue = true)
 gosub, DisplayMenuShortcutsClickedInit
 
 ; RecentFoldersMax
-Gui, 2:Add, Text, y+10 x%g_intGroupItemsX% w500 hidden vf_lblRecentFoldersMaxTitle, % o_L["OptionsRecentFoldersPrompt"]
+Gui, 2:Add, Text, y+10 x%g_intGroupItemsTab6X% w280 hidden vf_lblRecentFoldersMaxTitle, % o_L["OptionsRecentFoldersPrompt"]
 Gui, 2:Font, , %g_strEditControlsFontName%
-Gui, 2:Add, Edit, y+5 x%g_intGroupItemsX% w51 h22 vf_intRecentFoldersMaxEdit number center hidden ; %g_intRecentFoldersMax%
+Gui, 2:Add, Edit, y+5 x%g_intGroupItemsTab6X% w51 h22 vf_intRecentFoldersMaxEdit number center hidden ; %g_intRecentFoldersMax%
 Gui, 2:Font
 Gui, 2:Add, UpDown, vf_intRecentFoldersMax Range1-9999 gGuiOptionsGroupChanged hidden, % o_Settings.Menu.intRecentFoldersMax.IniValue
-Gui, 2:Add, Text, yp x+10 w435 hidden vf_lblRecentFoldersMax, % o_L["OptionsRecentFolders"]
+Gui, 2:Add, Text, yp x+10 w219 hidden vf_lblRecentFoldersMax, % o_L["OptionsRecentFolders"] ; 219 = 280 - edit 51 - margin 10
 GuiControl, 2:+gGuiOptionsGroupChanged, f_intRecentFoldersMaxEdit
 
 ; RecentPopularLevelsMax
 Gui, 2:Font, , %g_strEditControlsFontName%
-Gui, 2:Add, Edit, y+15 x%g_intGroupItemsX% w51 h22 vf_intRecentPopularLevelsMaxEdit number center hidden
+Gui, 2:Add, Edit, y+15 x%g_intGroupItemsTab6X% w51 h22 vf_intRecentPopularLevelsMaxEdit number center hidden
 Gui, 2:Font
 Gui, 2:Add, UpDown, vf_intRecentPopularLevelsMax Range0-9999 gGuiOptionsGroupChanged hidden, % o_Settings.Menu.intRecentPopularLevelsMax.IniValue
-Gui, 2:Add, Text, yp x+10 w435 hidden vf_lblRecentPopularLevelsMax, % o_L["OptionsRecentPopularLevelsMax"]
+Gui, 2:Add, Text, yp x+10 w219 hidden vf_lblRecentPopularLevelsMax, % o_L["OptionsRecentPopularLevelsMax"]
 GuiControl, 2:+gGuiOptionsGroupChanged, f_intRecentPopularLevelsMaxEdit
 
 ; NbLastActions
-Gui, 2:Add, Text, y+15 x%g_intGroupItemsX% w500 hidden vf_lblNbLastActionsMaxTitle, % o_L["MenuLastActions"]
+Gui, 2:Add, Text, y+15 x%g_intGroupItemsTab6X% w280 hidden vf_lblNbLastActionsMaxTitle, % o_L["MenuLastActions"]
 Gui, 2:Font, , %g_strEditControlsFontName%
-Gui, 2:Add, Edit, y+5 x%g_intGroupItemsX% w51 h22 vf_intNbLastActionsMaxEdit number center hidden ; %g_intNbLastActions%
+Gui, 2:Add, Edit, y+5 x%g_intGroupItemsTab6X% w51 h22 vf_intNbLastActionsMaxEdit number center hidden ; %g_intNbLastActions%
 Gui, 2:Font
 Gui, 2:Add, UpDown, vf_intNbLastActions Range1-9999 gGuiOptionsGroupChanged hidden, % o_Settings.Menu.intNbLastActions.IniValue
-Gui, 2:Add, Text, yp x+10 w435 hidden vf_lblNbLastActionsMax, % o_L["OptionsRecentFolders"]
+Gui, 2:Add, Text, yp x+10 w219 hidden vf_lblNbLastActionsMax, % o_L["OptionsRecentFolders"]
 GuiControl, 2:+gGuiOptionsGroupChanged, f_intNbLastActionsMaxEdit
 
 ; AddCustomizeThisMenu
-Gui, 2:Add, CheckBox, y+25 x%g_intGroupItemsX% w500 vf_blnAddCustomizeThisMenu gGuiOptionsGroupChanged hidden, % o_L["OptionsAddCustomizeThisMenu"]
+Gui, 2:Add, CheckBox, y+25 x%g_intGroupItemsTab6X% w280 vf_blnAddCustomizeThisMenu gGuiOptionsGroupChanged hidden, % o_L["OptionsAddCustomizeThisMenu"]
 GuiControl, , f_blnAddCustomizeThisMenu, % (o_Settings.Menu.blnAddCustomizeThisMenu.IniValue = true)
 
 ; AddCloseToDynamicMenus (now not only for dynamic menus)
-Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsX% w500 vf_blnAddCloseToDynamicMenus gGuiOptionsGroupChanged hidden, % o_L["OptionsAddCloseToDynamicMenus"]
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab6X% w280 vf_blnAddCloseToDynamicMenus gGuiOptionsGroupChanged hidden, % o_L["OptionsAddCloseToDynamicMenus"]
 GuiControl, , f_blnAddCloseToDynamicMenus, % (o_Settings.Menu.blnAddCloseToDynamicMenus.IniValue = true)
 
 GuiControlGet, arrPos, Pos, f_blnAddCloseToDynamicMenus
+if ((arrPosY + arrPosH) > g_intOptionsFooterY)
+	g_intOptionsFooterY := arrPosY + arrPosH
+
+; col 1, starting at the Y position of DisplayMenuShortcuts
+; TasksOptions title (in strGuiControls of blnTasksHideCompleted)
+Gui, 2:Font, s8 w700 ; bold title, as other titles in Options
+Gui, 2:Add, Text, y%intMenuAppearanceSplitY% x%g_intGroupItemsX% hidden vf_lblTasksOptions, % o_L["OptionsTasksOptions"] ; no width to place the help link right after the text
+Gui, 2:Font ; help link in regular font
+Gui, 2:Add, Link, x+1 yp hidden vf_lnkTasksOptionsHelp, % " (<a href=""" . AddUtm2Url("https://www.quickaccesspopup.com/what-are-tasks/", A_ThisLabel, "Help") . """>" . o_L["GuiHelp"] . "</a>)" ; ##### confirm knowledge base page URL
+intMenuAppearanceSplitY := ""
+
+; TasksHideCompleted
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsX% w280 vf_blnTasksHideCompleted gGuiOptionsGroupChanged hidden, % o_L["OptionsTasksHideCompleted"]
+GuiControl, , f_blnTasksHideCompleted, % (o_Settings.Menu.blnTasksHideCompleted.IniValue = true)
+
+; TasksAddDate (time, date format and both dates options are disabled if date is not added, see TasksOptionsClicked)
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsX% w280 vf_blnTasksAddDate gTasksOptionsClicked hidden, % o_L["OptionsTasksAddDate"]
+GuiControl, , f_blnTasksAddDate, % (o_Settings.Menu.blnTasksAddDate.IniValue = true)
+
+; TasksDateFormat: dropdown with codes from g_strTasksDateFormatCodes, a value not in the codes is a custom format
+intTasksFormatIndex := GetTasksFormatIndex(o_Settings.Menu.strTasksDateFormat.IniValue, g_strTasksDateFormatCodes, "ShortDate")
+Gui, 2:Add, Text, y+5 x%g_intGroupItemsTab2X% w260 vf_lblTasksDateFormat hidden, % o_L["OptionsTasksDateFormatInMenus"]
+Gui, 2:Add, DropDownList, % "y+5 x" . g_intGroupItemsTab2X . " w120 vf_drpTasksDateFormat gTasksOptionsClicked AltSubmit hidden Choose" . intTasksFormatIndex
+	, % o_L["OptionsTasksDateFormatList"]
+Gui, 2:Font, , %g_strEditControlsFontName%
+Gui, 2:Add, Edit, yp x+5 w135 h21 vf_strTasksDateFormatCustom gGuiOptionsGroupChanged Disabled hidden ; 135 = 280 - indent 20 - dropdown 120 - margin 5
+	, % (StrSplit(g_strTasksDateFormatCodes, "|")[intTasksFormatIndex] = "Custom" ? o_Settings.Menu.strTasksDateFormat.IniValue : "")
+Gui, 2:Font
+
+; TasksAddTime
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab2X% w260 vf_blnTasksAddTime gTasksOptionsClicked hidden, % o_L["OptionsTasksAddTime"]
+GuiControl, , f_blnTasksAddTime, % (o_Settings.Menu.blnTasksAddTime.IniValue = true)
+
+; TasksTimeFormat: dropdown with codes from g_strTasksTimeFormatCodes ("Time" in ini file is the default), a value not in the codes is a custom format
+intTasksFormatIndex := GetTasksFormatIndex((o_Settings.Menu.strTasksTimeFormat.IniValue = "Time" ? "Default" : o_Settings.Menu.strTasksTimeFormat.IniValue), g_strTasksTimeFormatCodes, "Default")
+Gui, 2:Add, Text, % "y+5 x" . (g_intGroupItemsTab2X + 20) . " w240 vf_lblTasksTimeFormat hidden", % o_L["OptionsTasksTimeFormatInMenus"]
+Gui, 2:Add, DropDownList, % "y+5 x" . (g_intGroupItemsTab2X + 20) . " w120 vf_drpTasksTimeFormat gTasksOptionsClicked AltSubmit hidden Choose" . intTasksFormatIndex
+	, % o_L["OptionsTasksTimeFormatList"]
+Gui, 2:Font, , %g_strEditControlsFontName%
+Gui, 2:Add, Edit, yp x+5 w115 h21 vf_strTasksTimeFormatCustom gGuiOptionsGroupChanged Disabled hidden ; 115 = 280 - indent 40 - dropdown 120 - margin 5
+	, % (StrSplit(g_strTasksTimeFormatCodes, "|")[intTasksFormatIndex] = "Custom" ? o_Settings.Menu.strTasksTimeFormat.IniValue : "")
+Gui, 2:Font
+intTasksFormatIndex := ""
+
+; TasksAddBothDates
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab2X% w260 vf_blnTasksAddBothDates gGuiOptionsGroupChanged hidden, % o_L["OptionsTasksAddBothDates"]
+GuiControl, , f_blnTasksAddBothDates, % (o_Settings.Menu.blnTasksAddBothDates.IniValue = true)
+
+Gosub, TasksOptionsClickedInit ; enable or disable dependent controls
+
+GuiControlGet, arrPos, Pos, f_blnTasksAddBothDates
 if ((arrPosY + arrPosH) > g_intOptionsFooterY)
 	g_intOptionsFooterY := arrPosY + arrPosH
 
@@ -11277,6 +11331,22 @@ o_Settings.Menu.intRecentPopularLevelsMax.WriteIni(f_intRecentPopularLevelsMax)
 o_Settings.Menu.intNbLastActions.WriteIni(f_intNbLastActions)
 o_Settings.Menu.blnAddCustomizeThisMenu.WriteIni(f_blnAddCustomizeThisMenu)
 o_Settings.Menu.blnAddCloseToDynamicMenus.WriteIni(f_blnAddCloseToDynamicMenus)
+
+; tasks options
+o_Settings.Menu.blnTasksHideCompleted.WriteIni(f_blnTasksHideCompleted)
+o_Settings.Menu.blnTasksAddDate.WriteIni(f_blnTasksAddDate)
+o_Settings.Menu.blnTasksAddTime.WriteIni(f_blnTasksAddTime)
+o_Settings.Menu.blnTasksAddBothDates.WriteIni(f_blnTasksAddBothDates)
+; formats: save the code of the selected item (dropdowns with AltSubmit return the index) or the custom format (default code if custom format is empty)
+strTasksFormatTemp := StrSplit(g_strTasksDateFormatCodes, "|")[f_drpTasksDateFormat]
+if (strTasksFormatTemp = "Custom")
+	strTasksFormatTemp := (StrLen(Trim(f_strTasksDateFormatCustom)) ? Trim(f_strTasksDateFormatCustom) : "ShortDate")
+o_Settings.Menu.strTasksDateFormat.WriteIni(strTasksFormatTemp)
+strTasksFormatTemp := StrSplit(g_strTasksTimeFormatCodes, "|")[f_drpTasksTimeFormat]
+if (strTasksFormatTemp = "Custom")
+	strTasksFormatTemp := Trim(f_strTasksTimeFormatCustom)
+o_Settings.Menu.strTasksTimeFormat.WriteIni(StrLen(strTasksFormatTemp) and (strTasksFormatTemp <> "Default") ? strTasksFormatTemp : "Time") ; "Time" for default (locale short time)
+strTasksFormatTemp := ""
 
 ; === PopupMenu ===
 
@@ -12370,6 +12440,31 @@ if (A_ThisLabel = "DisplayMenuShortcutsClicked")
 	Gosub, GuiOptionsGroupChanged
 
 GuiControl, % (f_blnDisplayNumericShortcuts ? "Enable" : "Disable"), f_blnDisplayNumericShortcutsFromOne
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksOptionsClicked:
+TasksOptionsClickedInit:
+;------------------------------------------------------------
+Gui, 2:Submit, NoHide
+
+if (A_ThisLabel = "TasksOptionsClicked")
+	Gosub, GuiOptionsGroupChanged
+
+; time, date format and both dates options require the date in menu labels
+GuiControl, % (f_blnTasksAddDate ? "Enable" : "Disable"), f_lblTasksDateFormat
+GuiControl, % (f_blnTasksAddDate ? "Enable" : "Disable"), f_drpTasksDateFormat
+GuiControl, % (f_blnTasksAddDate ? "Enable" : "Disable"), f_blnTasksAddTime
+GuiControl, % (f_blnTasksAddDate ? "Enable" : "Disable"), f_blnTasksAddBothDates
+; time format requires the time in menu labels
+GuiControl, % (f_blnTasksAddDate and f_blnTasksAddTime ? "Enable" : "Disable"), f_lblTasksTimeFormat
+GuiControl, % (f_blnTasksAddDate and f_blnTasksAddTime ? "Enable" : "Disable"), f_drpTasksTimeFormat
+; custom format edit fields enabled only if Custom is selected (dropdowns with AltSubmit return the index of the code)
+GuiControl, % (f_blnTasksAddDate and StrSplit(g_strTasksDateFormatCodes, "|")[f_drpTasksDateFormat] = "Custom" ? "Enable" : "Disable"), f_strTasksDateFormatCustom
+GuiControl, % (f_blnTasksAddDate and f_blnTasksAddTime and StrSplit(g_strTasksTimeFormatCodes, "|")[f_drpTasksTimeFormat] = "Custom" ? "Enable" : "Disable"), f_strTasksTimeFormatCustom
 
 return
 ;------------------------------------------------------------
@@ -28211,6 +28306,26 @@ UpdateTaskStatus(strStatus, strStartDate, strDueDate)
 
 
 ;------------------------------------------------------------
+GetTasksFormatIndex(strValue, strCodes, strDefaultCode)
+; return the index of strValue in the pipe-delimited strCodes (for tasks date or time format dropdown in Options)
+; empty value (or 0 from older versions) returns the index of strDefaultCode, a value not in the codes returns the index of "Custom"
+;------------------------------------------------------------
+{
+	saCodes := StrSplit(strCodes, "|")
+	if !StrLen(strValue) or (strValue = "0")
+		strValue := strDefaultCode
+	for intIndex, strCode in saCodes
+		if (strCode = strValue)
+			return intIndex
+	for intIndex, strCode in saCodes
+		if (strCode = "Custom")
+			return intIndex
+	return 1
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 GetTaskStatusLabel(strStatus)
 ; return the translated label of a task status (Upcoming, InProgress, Overdue, Done or Abandoned)
 ;------------------------------------------------------------
@@ -34407,7 +34522,7 @@ class Container
 			{
 				; update status according to current date-time (upcoming, in progress or overdue)
 				aaThisFavorite.strTaskStatus := UpdateTaskStatus(aaThisFavorite.strTaskStatus, aaThisFavorite.strTaskStartDate, aaThisFavorite.strTaskDueDate)
-				if (o_Settings.MenuAdvanced.blnTasksHideCompleted.IniValue
+				if (o_Settings.Menu.blnTasksHideCompleted.IniValue
 					and (aaThisFavorite.strTaskStatus = "Done" or aaThisFavorite.strTaskStatus = "Abandoned"))
 					continue ; skip comppleted and abandoned tasks
 			}
@@ -35058,7 +35173,7 @@ class Container
 		strStart := this.FormatTaskDateTime(aaFavoriteTask.strTaskStartDate)
 		strDue := this.FormatTaskDateTime(aaFavoriteTask.strTaskDueDate)
 
-		if (o_Settings.MenuAdvanced.blnTasksAddBothDates.IniValue)
+		if (o_Settings.Menu.blnTasksAddBothDates.IniValue)
 		{
 			if StrLen(strStart) and StrLen(strDue) ; both dates
 				return strName . " " . Chr(intArrowRight) . " " . strStart . " " . Chr(intArrowLeftRight) . " " . strDue . " " . Chr(intArrowLeft)
@@ -35085,13 +35200,24 @@ class Container
 	FormatTaskDateTime(strDateTime)
 	;------------------------------------------------------------
 	{
-		if !StrLen(strDateTime)
+		if !StrLen(strDateTime) or !(o_Settings.Menu.blnTasksAddDate.IniValue) ; time requires date (as in Options)
 			return ""
 
-		if (o_Settings.MenuAdvanced.blnTasksAddDate.IniValue)
-			FormatTime, strTaskDateTime, %strDateTime%, ShortDate
-		if (o_Settings.MenuAdvanced.blnTasksAddTime.IniValue)
-			FormatTime, strTaskTime, %strDateTime%, Time ; locale short time
+		; date format: ShortDate or LongDate (locale formats) or a custom FormatTime format, ShortDate if empty or 0 (older versions)
+		strTaskDateFormat := o_Settings.Menu.strTasksDateFormat.IniValue
+		if !StrLen(strTaskDateFormat) or (strTaskDateFormat = "0")
+			strTaskDateFormat := "ShortDate"
+		FormatTime, strTaskDateTime, %strDateTime%, %strTaskDateFormat%
+
+		; time format: Time (locale short time) or a custom FormatTime format, Time if empty, 0 (older versions) or Default
+		; time 000000 ("no time" for tasks) is displayed as 00:00 (or according to the custom format)
+		if (o_Settings.Menu.blnTasksAddTime.IniValue)
+		{
+			strTaskTimeFormat := o_Settings.Menu.strTasksTimeFormat.IniValue
+			if !StrLen(strTaskTimeFormat) or (strTaskTimeFormat = "0") or (strTaskTimeFormat = "Default")
+				strTaskTimeFormat := "Time"
+			FormatTime, strTaskTime, %strDateTime%, %strTaskTimeFormat%
+		}
 		strTaskDateTime .= (StrLen(strTaskDateTime) and StrLen(strTaskTime) ? " " : "") . strTaskTime
 
 		return strTaskDateTime
