@@ -34693,29 +34693,15 @@ class Container
 		{
 			aaThisFavorite := this.SA[A_Index].AA
 
-			; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1)
-			if (aaThisFavorite.intFavoriteDisabled = 1) ; continue if hidden
-				continue ; skip the rest of the loop
-
-			if (aaThisFavorite.strFavoriteType = "Task")
-			{
-				; update status according to current date-time (upcoming, in progress or overdue)
+			if (aaThisFavorite.strFavoriteType = "Task" and aaThisFavorite.intFavoriteDisabled <> 1) ; not for disabled tasks
+				; update status according to current date-time (upcoming, in progress or overdue), before checking if completed task is hidden
 				aaThisFavorite.strTaskStatus := UpdateTaskStatus(aaThisFavorite.strTaskStatus, aaThisFavorite.strTaskStartDate, aaThisFavorite.strTaskDueDate)
-				if (o_Settings.Menu.blnTasksHideCompleted.IniValue
-					and (aaThisFavorite.strTaskStatus = "Done" or aaThisFavorite.strTaskStatus = "Abandoned"))
-				{
-					blnHiddenTaskSkipped := true ; to avoid consecutive separators around the skipped task
-					continue ; skip completed and abandoned tasks
-				}
-			}
 
-			if (aaThisFavorite.oParentMenu.AA.blnIsAdaptiveMenu
-				and (StrLen(aaThisFavorite.strAdaptiveMenuConditions)
-					and (!MeetConditions(aaThisFavorite.strAdaptiveMenuConditions) ; conditions not met for apps, skip this favorite
-						and !MeetConditions(aaThisFavorite.strAdaptiveMenuConditions, g_strTargetWinId)))) ; check again for dialog boxes
+			; disabled, completed task hidden, adaptive condition not met or separator following only hidden completed tasks
+			strMenuItemDisplay := this.GetMenuItemDisplay(this.SA[A_Index], blnLastAddedIsSeparator, blnHiddenTaskSkipped)
+			if (strMenuItemDisplay = "Skip")
 				continue
-			; else not an adaptive menu or condition met, continue including this favorite
-				
+
 			strMenuItemAction := ""
 			intMenuItemStatus := 1 ; by default
 			
@@ -34831,9 +34817,7 @@ class Container
 			
 			else if (aaThisFavorite.strFavoriteType = "X") ; this is a separator
 
-				if (blnLastAddedIsSeparator and blnHiddenTaskSkipped)
-					continue ; skip this separator, the previous separator was followed only by hidden completed tasks
-				else if (this.SA[A_Index - 1].FavoriteType = "K")
+				if (this.SA[A_Index - 1].FavoriteType = "K")
 					intMenuItemsCount -= 1 ; separator not allowed as first item is a column, skip it
 				else
 					strMenuItemLabel := ""
@@ -34921,12 +34905,8 @@ class Container
 			}
 			
 			; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1)
-			if (aaThisFavorite.intFavoriteDisabled <> -1) ; if not hidden
-			{
+			if (strMenuItemDisplay = "Show") ; not hidden (-1)
 				this.AddMenuIcon(strMenuItemLabel, strMenuItemAction, strMenuItemIcon, intMenuItemStatus, blnFlagNextItemHasColumnBreak)
-				blnLastAddedIsSeparator := !StrLen(strMenuItemLabel) ; empty label is a separator
-				blnHiddenTaskSkipped := false
-			}
 
 			blnFlagNextItemHasColumnBreak := false ; reset before next item
 		}
@@ -35889,11 +35869,56 @@ class Container
 	;---------------------------------------------------------
 
 	;---------------------------------------------------------
+	GetMenuItemDisplay(oItem, ByRef blnLastAddedIsSeparator, ByRef blnHiddenTaskSkipped)
+	; single source of the display rules used by BuildMenu and GetNumberOfHiddenItemsBeforeThisItem, return:
+	; "Skip": item not processed (disabled, completed task hidden, adaptive menu condition not met, or separator following only hidden completed tasks)
+	; "ColumnBreak": column break, does not take a slot in the menu
+	; "Hidden": item processed (shortcut and hotstring active) but not displayed in the menu (intFavoriteDisabled -1)
+	; "Show": item displayed in the menu
+	; call it for each item in menu order, starting with both flags false; flags are updated for the next item:
+	; blnLastAddedIsSeparator: true if the last item displayed in the menu is a separator
+	; blnHiddenTaskSkipped: true if a completed task was skipped since the last item displayed in the menu
+	;---------------------------------------------------------
+	{
+		aaItem := oItem.AA
+
+		; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1)
+		if (aaItem.intFavoriteDisabled = 1)
+			return "Skip"
+
+		if (aaItem.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
+			and (aaItem.strTaskStatus = "Done" or aaItem.strTaskStatus = "Abandoned"))
+		{
+			blnHiddenTaskSkipped := true ; to avoid consecutive separators around the skipped task
+			return "Skip"
+		}
+
+		if (this.AA.blnIsAdaptiveMenu
+			and StrLen(aaItem.strAdaptiveMenuConditions)
+			and !MeetConditions(aaItem.strAdaptiveMenuConditions) ; conditions not met for apps
+			and !MeetConditions(aaItem.strAdaptiveMenuConditions, g_strTargetWinId)) ; check again for dialog boxes
+			return "Skip"
+
+		if (aaItem.strFavoriteType = "X" and blnLastAddedIsSeparator and blnHiddenTaskSkipped)
+			return "Skip" ; the previous separator was followed only by hidden completed tasks
+
+		if (aaItem.strFavoriteType = "K")
+			return "ColumnBreak"
+
+		if (aaItem.intFavoriteDisabled = -1)
+			return "Hidden"
+
+		blnLastAddedIsSeparator := (aaItem.strFavoriteType = "X")
+		blnHiddenTaskSkipped := false
+		return "Show"
+	}
+	;---------------------------------------------------------
+
+	;---------------------------------------------------------
 	GetNumberOfHiddenItemsBeforeThisItem(intItemPosition)
 	;---------------------------------------------------------
 	{
 		intHiddenItems := 0
-		; same rules as in BuildMenu to skip separators following only hidden completed tasks
 		blnLastAddedIsSeparator := false
 		blnHiddenTaskSkipped := false
 
@@ -35901,30 +35926,9 @@ class Container
 		{
 			if ((A_Index - intHiddenItems) > intItemPosition) or (A_Index > this.SA.MaxIndex()) ; by safety, stop at the end of the menu
 				break
-			else if (this.SA[A_Index].AA.strFavoriteType = "K")
+			; same rules as in BuildMenu: skipped, column break or hidden (-1) items do not take a slot in the menu
+			if (this.GetMenuItemDisplay(this.SA[A_Index], blnLastAddedIsSeparator, blnHiddenTaskSkipped) <> "Show")
 				intHiddenItems++
-			else if (this.SA[A_Index].AA.intFavoriteDisabled = 1 ; if disabled (1)
-				or this.SA[A_Index].AA.intFavoriteDisabled = -1) ; or hidden (-1)
-				; (do not use <> 0 because null <> 0 -> infinite loop)
-				intHiddenItems++
-			else if (this.SA[A_Index].AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
-				and (this.SA[A_Index].AA.strTaskStatus = "Done" or this.SA[A_Index].AA.strTaskStatus = "Abandoned")) ; completed task hidden in menu
-			{
-				intHiddenItems++
-				blnHiddenTaskSkipped := true
-			}
-			else if (this.AA.blnIsAdaptiveMenu
-				and StrLen(this.SA[A_Index].AA.strAdaptiveMenuConditions)
-				and !MeetConditions(this.SA[A_Index].AA.strAdaptiveMenuConditions) ; favorite rejected in adaptive menu
-				and !MeetConditions(this.SA[A_Index].AA.strAdaptiveMenuConditions, g_strTargetWinId)) ; favorite rejected in adaptive menu
-				intHiddenItems++
-			else if (this.SA[A_Index].AA.strFavoriteType = "X" and blnLastAddedIsSeparator and blnHiddenTaskSkipped) ; separator skipped in BuildMenu
-				intHiddenItems++
-			else ; item visible in menu
-			{
-				blnLastAddedIsSeparator := (this.SA[A_Index].AA.strFavoriteType = "X")
-				blnHiddenTaskSkipped := false
-			}
 
 			; ###_V(A_ThisFunc . " - " . A_Index, intHiddenItems, this.SA[A_Index].AA.strFavoriteName, this.SA[A_Index].AA.intFavoriteDisabled, ""
 				; , this.AA.blnIsAdaptiveMenu, this.SA[A_Index].AA.strAdaptiveMenuConditions, BlockOrApprove(this.SA[A_Index].AA.strAdaptiveMenuConditions, 1))
