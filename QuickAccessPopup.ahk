@@ -17090,17 +17090,20 @@ if !InStr("GuiShowFromAlternative|GuiShowFromGuiSettings|GuiShowFromGuiOutside|G
 	or !IsObject(o_MenuInGui.AA) ; or in some situation at startup where o_MenuInGui is not defined
 	or (o_MenuInGui.AA.strMenuType = "Search") ; or when the menu in GUI is a search result
 {
+	; group displayed in a submenu: its menu is a copy of the group with path ending with "-GroupInMenu", open the real group instead of its copy
+	strThisMenuNoGroupCopy := RegExReplace(A_ThisMenu, "-GroupInMenu$")
+
 	if (o_Containers.AA[A_ThisMenu].AA.blnIsLiveMenu)
-		
+
 		strThisMenu := o_Containers.AA[A_ThisMenu].AA.oParentMenu.AA.strMenuPath
-		
+
 	else if InStr("GuiShowFromGuiAddFavoriteQAPFeature|GuiShowFromCustomizeThisMenu|", A_ThisLabel . "|") ; open gui in the menu where the add command was called
-		and StrLen(A_ThisMenu) ; by safety, check that menu is defined
-		and o_Containers.AA.HasKey(A_ThisMenu) ; by safety, check if menu object exists
-		and (A_ThisMenu <> o_L["MenuLastActions"]) ; is not called from the last actions menu
-		
-		strThisMenu := A_ThisMenu
-		
+		and StrLen(strThisMenuNoGroupCopy) ; by safety, check that menu is defined
+		and o_Containers.AA.HasKey(strThisMenuNoGroupCopy) ; by safety, check if menu object exists
+		and (strThisMenuNoGroupCopy <> o_L["MenuLastActions"]) ; is not called from the last actions menu
+
+		strThisMenu := strThisMenuNoGroupCopy
+
 	else
 		
 		strThisMenu := o_L["MainMenuName"] ; not "Main" for non-English
@@ -17163,6 +17166,7 @@ else ; keep existing position
 GuiShowCleanup:
 blnSaveEnabled := ""
 strThisMenu := ""
+strThisMenuNoGroupCopy := ""
 intActiveX := ""
 intActiveY := ""
 intPositionX := ""
@@ -34879,7 +34883,7 @@ class Container
 		o_FavoriteGroup.AA.oGroupSubMenu.AA.strMenuPath .= "-GroupInMenu"
 		o_FavoriteGroup.AA.oGroupSubMenu.AA.strMenuType := "Menu"
 		o_FavoriteGroup.AA.oGroupSubMenu.AA.strFavoriteGroupSettings := "" ; this is not a group anymore
-		o_FavoriteGroup.AA.oGroupSubMenu.AA.oParent := ""
+		; keep oParentMenu copied from the group (parent menus remain reachable from the group submenu)
 		
 		; insert group in submenu launching all group items
 		o_FavoriteGroup.AA.oGroupSubMenu.SA.InsertAt(1, oFavoriteGroupCopy)
@@ -35158,6 +35162,8 @@ class Container
 			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
 		}
+		else if (SubStr(this.AA.strMenuPath, -11) = "-GroupInMenu") ; copy of a group displayed in a submenu (see PrepareGroupInMenu)
+			this.AddMenuIcon(o_L["DialogOpenThisGroup"], "GuiShowFromCustomizeThisMenu", "iconEditFavorite")
 		else
 			this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromCustomizeThisMenu", "iconEditFavorite")
 	}
