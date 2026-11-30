@@ -7141,7 +7141,7 @@ o_Settings.ReadIniOption("SettingsWindow", "intQuickLaunchDropdownRows", "QuickL
 
 ; Group DisplayIcons
 o_Settings.ReadIniOption("MenuIcons", "blnDisplayIcons", "DisplayIcons", 1, "MenuIcons", "f_blnDisplayIcons") ; g_blnDisplayIcons
-o_Settings.ReadIniOption("MenuIcons", "intIconSize", "IconSize", 32, "MenuIcons", "f_lblIconSize|f_drpIconSize") ; g_intIconSize
+o_Settings.ReadIniOption("MenuIcons", "intIconSize", "IconSize", 24, "MenuIcons", "f_lblIconSize|f_drpIconSize") ; g_intIconSize
 o_Settings.ReadIniOption("MenuIcons", "strIconDocumentsList", "IconDocumentList", " ", "MenuIcons", "f_lnkIconDocumentsList1|f_lnkIconDocumentsList2|f_strIconDocumentsList")
 Gosub, ProcessIconDocumentsList
 o_Settings.ReadIniOption("MenuIcons", "strIconReplacementList", "IconReplacementList", " ", "MenuIcons", "f_lnkIconReplacementList1|f_lnkIconReplacementList2|f_lnkIconReplacementList3|f_strIconReplacementList") ; g_strIconReplacementList
@@ -7698,6 +7698,7 @@ strTaskDueDate .= "000000"
 ; task properties sub-values: start date | due date | status | category | end date (empty status means automatic)
 AddToIniOneDefaultMenu(g_strMenuPathSeparator . " " . g_strAddThisMenuNameWithInstance . g_strMenuPathSeparatorWithSpaces . o_L["MenuMyTasksExampleName"]
 	, o_L["MenuMyTasksExampleName"], "Task", false, "", A_Now . "|" . strTaskDueDate . "|||")
+AddToIniOneDefaultMenu("", o_L["MenuMyTasksExampleIntro"], "Text") ; text separator inviting to add favorites to the task
 AddToIniOneDefaultMenu("https://www.quickaccesspopup.com/what-are-tasks/", o_L["MenuMyTasksExampleLinkName"], "URL")
 AddToIniOneDefaultMenu("", L(o_L["MenuMyTasksExampleText"], o_L["MenuTaskMenuMarkAsDone"]), "Text") ; text separator inviting to use the task menu command
 AddToIniOneDefaultMenu("", "", "Z") ; close example task
@@ -35149,8 +35150,11 @@ class Container
 			Menu, % this.AA.strMenuPath, Add
 		if (this.AA.strMenuType = "Task")
 		{
-			this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromCustomizeThisMenu", "iconEditFavorite")
-			Menu, % this.AA.strMenuPath, Add
+			if (o_Settings.Menu.blnAddCustomizeThisMenu.IniValue) ; same option as for menus and groups
+			{
+				this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromCustomizeThisMenu", "iconEditFavorite")
+				Menu, % this.AA.strMenuPath, Add
+			}
 			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
 		}
@@ -35281,23 +35285,29 @@ class Container
 		strStart := this.FormatTaskDateTime(aaFavoriteTask.strTaskStartDate)
 		strDue := this.FormatTaskDateTime(aaFavoriteTask.strTaskDueDate)
 
+		; no arrows for completed tasks (Done or Abandoned)
+		blnNoArrows := (aaFavoriteTask.strTaskStatus = "Done" or aaFavoriteTask.strTaskStatus = "Abandoned")
+		strArrowLeftSuffix := (blnNoArrows ? "" : " " . Chr(intArrowLeft))
+		strArrowRightSuffix := (blnNoArrows ? "" : " " . Chr(intArrowRight))
+
 		if (o_Settings.Menu.blnTasksAddBothDates.IniValue)
 		{
 			if StrLen(strStart) and StrLen(strDue) ; both dates
-				return strName . " " . Chr(intArrowRight) . " " . strStart . " " . Chr(intArrowLeftRight) . " " . strDue . " " . Chr(intArrowLeft)
+				return strName . (blnNoArrows ? " - " . strStart . " " . Chr(intArrowLeftRight) . " " . strDue
+					: " " . Chr(intArrowRight) . " " . strStart . " " . Chr(intArrowLeftRight) . " " . strDue . " " . Chr(intArrowLeft))
 			else if StrLen(strStart) ; start date only
-				return strName . " " . Chr(intArrowRight) . " " . strStart
+				return strName . (blnNoArrows ? " - " : " " . Chr(intArrowRight) . " ") . strStart
 			else if StrLen(strDue) ; due date only
-				return strName . " - " . strDue . " " . Chr(intArrowLeft)
+				return strName . " - " . strDue . strArrowLeftSuffix
 			else ; no date (or date and time display options both off)
 				return strName
 		}
 		else ; Start date for upcoming, Due date for others (fallback to start date if due date is empty)
 		{
 			if (aaFavoriteTask.strTaskStatus <> "Upcoming") and StrLen(strDue)
-				return strName . " - " . strDue . " " . Chr(intArrowLeft)
+				return strName . " - " . strDue . strArrowLeftSuffix
 			else if StrLen(strStart)
-				return strName . " - " . strStart . " " . Chr(intArrowRight)
+				return strName . " - " . strStart . strArrowRightSuffix
 			else ; no date (or date and time display options both off)
 				return strName
 		}
@@ -35801,10 +35811,13 @@ class Container
 	;---------------------------------------------------------
 	{
 		intHiddenItems := 0
-		
+		; same rules as in BuildMenu to skip separators following only hidden completed tasks
+		blnLastAddedIsSeparator := false
+		blnHiddenTaskSkipped := false
+
 		Loop
 		{
-			if ((A_Index - intHiddenItems) > intItemPosition)
+			if ((A_Index - intHiddenItems) > intItemPosition) or (A_Index > this.SA.MaxIndex()) ; by safety, stop at the end of the menu
 				break
 			else if (this.SA[A_Index].AA.strFavoriteType = "K")
 				intHiddenItems++
@@ -35812,12 +35825,25 @@ class Container
 				or this.SA[A_Index].AA.intFavoriteDisabled = -1) ; or hidden (-1)
 				; (do not use <> 0 because null <> 0 -> infinite loop)
 				intHiddenItems++
+			else if (this.SA[A_Index].AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
+				and (this.SA[A_Index].AA.strTaskStatus = "Done" or this.SA[A_Index].AA.strTaskStatus = "Abandoned")) ; completed task hidden in menu
+			{
+				intHiddenItems++
+				blnHiddenTaskSkipped := true
+			}
 			else if (this.AA.blnIsAdaptiveMenu
 				and StrLen(this.SA[A_Index].AA.strAdaptiveMenuConditions)
 				and !MeetConditions(this.SA[A_Index].AA.strAdaptiveMenuConditions) ; favorite rejected in adaptive menu
 				and !MeetConditions(this.SA[A_Index].AA.strAdaptiveMenuConditions, g_strTargetWinId)) ; favorite rejected in adaptive menu
 				intHiddenItems++
-			
+			else if (this.SA[A_Index].AA.strFavoriteType = "X" and blnLastAddedIsSeparator and blnHiddenTaskSkipped) ; separator skipped in BuildMenu
+				intHiddenItems++
+			else ; item visible in menu
+			{
+				blnLastAddedIsSeparator := (this.SA[A_Index].AA.strFavoriteType = "X")
+				blnHiddenTaskSkipped := false
+			}
+
 			; ###_V(A_ThisFunc . " - " . A_Index, intHiddenItems, this.SA[A_Index].AA.strFavoriteName, this.SA[A_Index].AA.intFavoriteDisabled, ""
 				; , this.AA.blnIsAdaptiveMenu, this.SA[A_Index].AA.strAdaptiveMenuConditions, BlockOrApprove(this.SA[A_Index].AA.strAdaptiveMenuConditions, 1))
 		}
@@ -38055,9 +38081,11 @@ class Container
 			else
 				strType := o_Favorites.GetFavoriteTypeObject(this.AA.strFavoriteType).strFavoriteTypeShortName
 			if (this.AA.intFavoriteDisabled = 1)
+				or (this.AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
+					and (this.AA.strTaskStatus = "Done" or this.AA.strTaskStatus = "Abandoned")) ; completed task hidden in menu
 				strType := BetweenParenthesis(strType)
 			else if (this.AA.intFavoriteDisabled = -1)
-				strType := 	return "[" . strType . "]"
+				strType := "[" . strType . "]"
 			
 			return strType
 		}
