@@ -34678,8 +34678,6 @@ class Container
 		Menu, % this.AA.strMenuPath, Add ; to avoid an error if menu is empty
 		Menu, % this.AA.strMenuPath, DeleteAll
 		
-		intMenuItemsCount := 0 ; counter of items in this menu (not used but not removed for safety)
-		
 		if (this.AA.intMenuAutoSort)
 			this.SortContainer("", strSortedItems)
 		
@@ -34716,9 +34714,6 @@ class Container
 			if (aaThisFavorite.strFavoriteType = "QAP") and !StrLen(aaThisFavorite.strFavoriteName)
 				; if QAP feature attach menu option was changed when saving options
 				aaThisFavorite.strFavoriteName := o_QAPfeatures.AA[aaThisFavorite.strFavoriteLocation].strLocalizedName
-			
-			if (aaThisFavorite.intFavoriteDisabled <> -1) ; if not hidden
-				intMenuItemsCount++ ; for objMenuColumnBreak
 			
 			if !InStrFavoriteType("X|K", aaThisFavorite.strFavoriteType) and !StrLen(aaThisFavorite.strFavoriteName)
 				; prevent the unexpected situation where a favorite would not have a short name for the menu
@@ -34815,17 +34810,11 @@ class Container
 					strMenuItemIcon := aaThisFavorite.strFavoriteIconResource
 			}
 			
-			else if (aaThisFavorite.strFavoriteType = "X") ; this is a separator
+			else if (aaThisFavorite.strFavoriteType = "X") ; this is a separator (separators after column breaks are not saved, see SaveFavoritesToIniFile)
+				strMenuItemLabel := "" ; empty label adds a separator
 
-				if (this.SA[A_Index - 1].FavoriteType = "K")
-					intMenuItemsCount -= 1 ; separator not allowed as first item is a column, skip it
-				else
-					strMenuItemLabel := ""
-					; Menu, % this.AA.strMenuPath, Add
-				
 			else if (aaThisFavorite.strFavoriteType = "K") ; this is a column break
 			{
-				intMenuItemsCount -= 1 ; column breaks do not take a slot in menus
 				blnFlagNextItemHasColumnBreak := true
 				
 				continue ; with the next menu item where the BarBreak option will be used
