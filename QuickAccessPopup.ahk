@@ -7301,6 +7301,9 @@ if !(o_Settings.Launch.blnDefaultMenuBuilt.IniValue)
 o_Settings.ReadIniOption("Launch", "blnSnippetsDefaultMenuBuilt", "SnippetsDefaultMenuBuilt", 0)
 if !(o_Settings.Launch.blnSnippetsDefaultMenuBuilt.IniValue)
  	Gosub, AddToIniSnippetsDefaultMenu ; modify the ini file Favorites section before reading it
+o_Settings.ReadIniOption("Launch", "blnTasksDefaultMenuBuilt", "TasksDefaultMenuBuilt", 0)
+if !(o_Settings.Launch.blnTasksDefaultMenuBuilt.IniValue)
+ 	Gosub, AddToIniTasksDefaultMenu ; modify the ini file Favorites section before reading it
 o_Settings.ReadIniOption("Launch", "blnDefaultWindowsAppsMenuBuilt", "DefaultWindowsAppsMenuBuilt", 0) ; blnDefaultWindowsAppsMenuBuilt
 if !(o_Settings.Launch.blnDefaultWindowsAppsMenuBuilt.IniValue) and (GetOSVersionInfo().MajorVersion >= "10")
  	Gosub, AddToIniWindowsAppsDefaultMenu ; modify the ini file Favorites section before reading it
@@ -7671,6 +7674,50 @@ return
 
 
 ;------------------------------------------------------------
+AddToIniTasksDefaultMenu:
+AddToIniTasksDefaultMenuFirstLaunch:
+;------------------------------------------------------------
+
+g_strAddThisMenuName := o_L["MenuMyTasksMenu"]
+Gosub, AddToIniGetMenuName ; find next favorite number in ini file and check if g_strAddThisMenuName menu name exists
+if !InStr(A_ThisLabel, "FirstLaunch") ; avoid if adding the menu at first launch
+{
+	g_intNextFavoriteNumber -= 1 ; minus one to overwrite the existing end of main menu marker
+	AddToIniOneDefaultMenu("", "", "X")
+}
+AddToIniOneDefaultMenu(g_strMenuPathSeparator . " " . g_strAddThisMenuNameWithInstance, g_strAddThisMenuNameWithInstance, "Menu")
+
+AddToIniOneDefaultMenu("{Add Favorite - Task}", "", "QAP")
+AddToIniOneDefaultMenu("", "", "X")
+
+; example task: start now, due in one week (date only, 000000 means end of the due day)
+strTaskDueDate := A_Now
+EnvAdd, strTaskDueDate, 7, Days
+FormatTime, strTaskDueDate, %strTaskDueDate%, yyyyMMdd
+strTaskDueDate .= "000000"
+; task properties sub-values: start date | due date | status | category | end date (empty status means automatic)
+AddToIniOneDefaultMenu(g_strMenuPathSeparator . " " . g_strAddThisMenuNameWithInstance . g_strMenuPathSeparatorWithSpaces . o_L["MenuMyTasksExampleName"]
+	, o_L["MenuMyTasksExampleName"], "Task", false, "", A_Now . "|" . strTaskDueDate . "|||")
+AddToIniOneDefaultMenu("https://www.quickaccesspopup.com/what-are-tasks/", o_L["MenuMyTasksExampleLinkName"], "URL")
+AddToIniOneDefaultMenu("", L(o_L["MenuMyTasksExampleText"], o_L["MenuTaskMenuMarkAsDone"]), "Text") ; text separator inviting to use the task menu command
+AddToIniOneDefaultMenu("", "", "Z") ; close example task
+
+AddToIniOneDefaultMenu("", "", "Z") ; close My Tasks menu
+
+if !InStr(A_ThisLabel, "FirstLaunch") ; avoid if adding the menu at first launch
+	AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
+
+IniWrite, 1, % o_Settings.strIniFile, Global, TasksDefaultMenuBuilt
+
+g_intNextFavoriteNumber := ""
+g_strAddThisMenuName := ""
+strTaskDueDate := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 AddToIniQCEDefaultMenu:
 AddToIniQCEDefaultMenuFirstLaunch:
 ;------------------------------------------------------------
@@ -7741,6 +7788,7 @@ AddToIniOneDefaultMenu("", "", "Z") ; close special menu
 
 ; modify the ini file Favorites section before reading it
 Gosub, AddToIniSnippetsDefaultMenuFirstLaunch
+Gosub, AddToIniTasksDefaultMenuFirstLaunch
 Gosub, AddToIniWindowsAppsDefaultMenuFirstLaunch
 Gosub, AddToIniQCEDefaultMenuFirstLaunch
 
@@ -7844,7 +7892,8 @@ return
 
 
 ;------------------------------------------------------------
-AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := false, strCustomHotstring := "")
+AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := false, strCustomHotstring := "", strTaskProperties := "")
+; strTaskProperties: for Task type only, "start date|due date|status|category|end date" saved in field 39
 ;------------------------------------------------------------
 {
 	global g_intNextFavoriteNumber
@@ -7863,8 +7912,14 @@ AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := 
 				strIconResource := "iconQAP"
 			else if InStr(strName, o_L["MenuMySnippetsMenu"])
 				strIconResource := "iconSubmenu"
+			else if InStr(strName, o_L["MenuMyTasksMenu"])
+				strIconResource := "iconTask"
 			else ; o_L["MenuMyWindowsAppsMenu"]
 				strIconResource := "iconDesktop"
+		else if (strFavoriteType = "Task")
+			strIconResource := "iconTask" ; icon in menu is set according to task status
+		else if InStrFavoriteType("URL|Text", strFavoriteType)
+			strIconResource := "" ; default icon set when loading the favorite
 		else if (strFavoriteType = "Special")
 			strIconResource := o_SpecialFolders.AA[strLocation].strDefaultIcon
 		else if (strFavoriteType = "WindowsApp")
@@ -7885,6 +7940,8 @@ AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := 
 				strShortcut := o_QAPFeatures.AA[strLocation].strDefaultShortcut
 		
 		strNewIniLine := strFavoriteType . "|" . strName . "|" . strLocation . "|" . strIconResource . "||||||||||||||||" . strShortcut . "|" . strCustomHotstring
+		if StrLen(strTaskProperties)
+			strNewIniLine .= "||||||||||||||||||" . EscapePipes(strTaskProperties) . "|" ; empty fields 22 to 38, task properties in field 39
 	}
 	
 	IniWrite, %strNewIniLine%, % o_Settings.strIniFile, Favorites, Favorite%g_intNextFavoriteNumber%
@@ -10377,7 +10434,7 @@ if ((arrPosY + arrPosH) > g_intOptionsFooterY)
 Gui, 2:Font, s8 w700 ; bold title, as other titles in Options
 Gui, 2:Add, Text, y%intGroupItemsY% x%g_intGroupItemsTab5X% hidden vf_lblTasksOptions, % o_L["OptionsTasksOptions"] ; no width to place the help link right after the text
 Gui, 2:Font ; help link in regular font
-Gui, 2:Add, Link, x+1 yp hidden vf_lnkTasksOptionsHelp, % " (<a href=""" . AddUtm2Url("https://www.quickaccesspopup.com/what-are-tasks/", A_ThisLabel, "Help") . """>" . o_L["GuiHelp"] . "</a>)" ; ##### confirm knowledge base page URL
+Gui, 2:Add, Link, x+1 yp hidden vf_lnkTasksOptionsHelp, % " (<a href=""" . AddUtm2Url("https://www.quickaccesspopup.com/what-are-tasks/#tasks_options", A_ThisLabel, "Help") . """>" . o_L["GuiHelp"] . "</a>)"
 
 ; TasksHideCompleted
 Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab5X% w330 vf_blnTasksHideCompleted gGuiOptionsGroupChanged hidden, % o_L["OptionsTasksHideCompleted"]
@@ -13715,6 +13772,7 @@ GuiAddFavoriteFromQAPFeatureQAP:
 GuiAddFavoriteFromQAPFeatureQCE:
 GuiAddFavoriteFromQAPFeatureMenu:
 GuiAddFavoriteFromQAPFeatureGroup:
+GuiAddFavoriteFromQAPFeatureTask:
 GuiAddFavoriteFromQAPFeatureSnippet:
 GuiAddFavoriteFromQAPFeatureExternal:
 GuiAddFavoriteFromQAPFeatureText:
@@ -15261,6 +15319,23 @@ GuiControl, 2:, f_lblTaskEndDate, % GetTaskEndDateLabel(g_strNewTaskEndDate)
 
 blnTaskStatusDoneTemp := ""
 blnTaskStatusAbandonedTemp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskMenuEditTask:
+; "Edit this task" item at the bottom of a task menu: open the Edit Favorite dialog box for the task containing this menu
+;------------------------------------------------------------
+
+if !o_Containers.AA.HasKey(A_ThisMenu) or (o_Containers.AA[A_ThisMenu].AA.strMenuType <> "Task") ; by safety
+	return
+
+; show the Settings window with the task's menu (A_ThisMenu) in the list,
+; then edit the task item in its parent menu (GuiEditMenuFromGui switches o_MenuInGui to the parent menu and back after save or cancel)
+Gosub, GuiShowFromCustomizeThisMenu
+Gosub, GuiEditMenuFromGui
 
 return
 ;------------------------------------------------------------
@@ -17007,7 +17082,7 @@ GuiShowFromIconsManage:
 GuiShowFromExternalCatalogue:
 GuiShowFromAddSnippetAndHotstring:
 GuiShowNeverCalled:
-GuiShowFromEditThisMenu:
+GuiShowFromCustomizeThisMenu:
 ;------------------------------------------------------------
 
 if !InStr("GuiShowFromAlternative|GuiShowFromGuiSettings|GuiShowFromGuiOutside|GuiShowRestoreDefaultPosition|GuiShowFromSearchAndReplace|", A_ThisLabel . "|") ; menu object already set in these cases
@@ -17018,7 +17093,7 @@ if !InStr("GuiShowFromAlternative|GuiShowFromGuiSettings|GuiShowFromGuiOutside|G
 		
 		strThisMenu := o_Containers.AA[A_ThisMenu].AA.oParentMenu.AA.strMenuPath
 		
-	else if InStr("GuiShowFromGuiAddFavoriteQAPFeature|GuiShowFromEditThisMenu|", A_ThisLabel . "|") ; open gui in the menu where the add command was called
+	else if InStr("GuiShowFromGuiAddFavoriteQAPFeature|GuiShowFromCustomizeThisMenu|", A_ThisLabel . "|") ; open gui in the menu where the add command was called
 		and StrLen(A_ThisMenu) ; by safety, check that menu is defined
 		and o_Containers.AA.HasKey(A_ThisMenu) ; by safety, check if menu object exists
 		and (A_ThisMenu <> o_L["MenuLastActions"]) ; is not called from the last actions menu
@@ -19878,10 +19953,22 @@ else ; o_MenuInGui.AA.intMenuAutoSort <> 0
 
 if (A_ThisLabel = "GuiSortFavoritesMenuContextMenu")
 	strSortMenu .= "ContextMenu"
-	
+
+if InStr(strSortMenu, "menuSortManual") or InStr(strSortMenu, "menuSortAutomatic") ; these menus have the "Edit this..." item
+{
+	; sort menus are built once in BuildSortMenus, rename the "Edit this..." item according to the type of container in Gui
+	strSortMenuEditLabel := (o_MenuInGui.AA.strMenuType = "Group" ? o_L["DialogMenuSortEditGroup"]
+		: (o_MenuInGui.AA.strMenuType = "Task" ? o_L["MenuTaskMenuEditThisTask"] : o_L["DialogMenuSortEditMenu"]))
+	for intKey, strSortMenuEditPrevious in [o_L["DialogMenuSortEditMenu"], o_L["DialogMenuSortEditGroup"], o_L["MenuTaskMenuEditThisTask"]]
+		if (strSortMenuEditPrevious <> strSortMenuEditLabel)
+			Try Menu, %strSortMenu%, Rename, %strSortMenuEditPrevious%, %strSortMenuEditLabel% ; Try because the menu has only one of these names
+}
+
 Menu, %strSortMenu%, Show
 
 strSortMenu := ""
+strSortMenuEditLabel := ""
+strSortMenuEditPrevious := ""
 
 return
 ;------------------------------------------------------------
@@ -32855,7 +32942,7 @@ class QAPfeatures
 		this.AddQAPFeatureObject("CloseMenu",				o_L["MenuCloseThisMenu"],					"", "DoNothing",							"7-QAPManagement"
 			, o_L["MenuCloseThisMenuDescription"], 0, "iconClose", ""
 			, "what-is-the-close-menu-issue")
-		this.AddQAPFeatureObject("CustomizeThisMenu",		o_L["MenuCustomizeThisMenu"],				"", "GuiShowFromEditThisMenu",				"3-QAPMenuEditing~7-QAPManagement"
+		this.AddQAPFeatureObject("CustomizeThisMenu",		o_L["MenuCustomizeThisMenu"],				"", "GuiShowFromCustomizeThisMenu",				"3-QAPMenuEditing~7-QAPManagement"
 			, o_L["MenuCustomizeThisMenuDescription"], 0, "iconEditFavorite", ""
 			, "")
 		this.AddQAPFeatureObject("ImportExport",			o_L["ImpExpMenu"] . g_strEllipse,			"", "ImportOptions",						"7-QAPManagement"
@@ -32904,7 +32991,7 @@ class QAPfeatures
 			, o_L["MenuWindowAlwaysonTopDescription"], 0, "iconDesktop", ""
 			, "can-i-make-the-active-window-always-on-top")
 		this.AddQAPFeatureObject("Add Snippet and Hotstring", o_L["GuiQuickAddSnippet"] . g_strEllipse, "", "GuiQuickAddSnippet",					"1-Featured~3-QAPMenuEditing"
-			, o_L["GuiQuickAddSnippetDescription"], 0, "iconPaste", ""
+			, o_L["GuiQuickAddSnippetDescription"], 0, "iconAddFavorite", ""
 			, "can-i-create-a-snippet-using-the-clipboard-and-define-its-hotstring-in-one-step")
 		this.AddQAPFeatureObject("Add Multiple Favorite",	o_L["DialogMultipleAdd"] . g_strEllipse,	"", "GuiMultipleAddSelectSourceFromQAPFeature", "3-QAPMenuEditing"
 			, o_L["DialogMultipleAddDescription"], 0, "iconAddThisFolder", ""
@@ -34517,7 +34604,10 @@ class Container
 		
 		Loop, % this.SA.MaxIndex()
 			this.SA[A_Index].AA.strExpandedMenuItemLabel := "" ; reset expanded name to avoid false duplicates
-		
+
+		blnLastAddedIsSeparator := false ; true if the last item added to the menu is a separator
+		blnHiddenTaskSkipped := false ; true if a completed task was skipped since the last item added to the menu
+
 		Loop, % this.SA.MaxIndex()
 		{
 			aaThisFavorite := this.SA[A_Index].AA
@@ -34532,7 +34622,10 @@ class Container
 				aaThisFavorite.strTaskStatus := UpdateTaskStatus(aaThisFavorite.strTaskStatus, aaThisFavorite.strTaskStartDate, aaThisFavorite.strTaskDueDate)
 				if (o_Settings.Menu.blnTasksHideCompleted.IniValue
 					and (aaThisFavorite.strTaskStatus = "Done" or aaThisFavorite.strTaskStatus = "Abandoned"))
-					continue ; skip comppleted and abandoned tasks
+				{
+					blnHiddenTaskSkipped := true ; to avoid consecutive separators around the skipped task
+					continue ; skip completed and abandoned tasks
+				}
 			}
 
 			if (aaThisFavorite.oParentMenu.AA.blnIsAdaptiveMenu
@@ -34656,8 +34749,10 @@ class Container
 			}
 			
 			else if (aaThisFavorite.strFavoriteType = "X") ; this is a separator
-				
-				if (this.SA[A_Index - 1].FavoriteType = "K")
+
+				if (blnLastAddedIsSeparator and blnHiddenTaskSkipped)
+					continue ; skip this separator, the previous separator was followed only by hidden completed tasks
+				else if (this.SA[A_Index - 1].FavoriteType = "K")
 					intMenuItemsCount -= 1 ; separator not allowed as first item is a column, skip it
 				else
 					strMenuItemLabel := ""
@@ -34746,14 +34841,18 @@ class Container
 			
 			; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1)
 			if (aaThisFavorite.intFavoriteDisabled <> -1) ; if not hidden
+			{
 				this.AddMenuIcon(strMenuItemLabel, strMenuItemAction, strMenuItemIcon, intMenuItemStatus, blnFlagNextItemHasColumnBreak)
-			
+				blnLastAddedIsSeparator := !StrLen(strMenuItemLabel) ; empty label is a separator
+				blnHiddenTaskSkipped := false
+			}
+
 			blnFlagNextItemHasColumnBreak := false ; reset before next item
 		}
 
 		if ((this.AA.blnMenuEditable and o_Settings.Menu.blnAddCustomizeThisMenu.IniValue)
 			or this.AA.strMenuType = "Task")
-			this.AddCustomizeThisMenu()
+			this.AddCustomizeThisMenu(blnLastAddedIsSeparator) ; do not add a separator before if menu already ends with a separator
 		if ((!IsObject(this.AA.oParentMenu) or HasShortcut(this.AA.strMenuShortcut) or StrLen(this.AA.strMenuHotstring) or this.AA.blnReopenAfterLaunchingItem)
 			and o_Settings.Menu.blnAddCloseToDynamicMenus.IniValue ; blnAddCloseToDynamicMenus is now not only for dynamic menus
 			and SubStr(this.AA.strMenuPath, 1, 7) <> "menuBar")
@@ -35043,19 +35142,20 @@ class Container
 	;------------------------------------------------------------
 
 	;-------------------------------------------------------------
-	AddCustomizeThisMenu()
+	AddCustomizeThisMenu(blnMenuEndsWithSeparator := false)
 	;-------------------------------------------------------------
 	{
-		Menu, % this.AA.strMenuPath, Add
+		if !(blnMenuEndsWithSeparator)
+			Menu, % this.AA.strMenuPath, Add
 		if (this.AA.strMenuType = "Task")
 		{
-			this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+			this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "GuiShowFromCustomizeThisMenu", "iconEditFavorite")
 			Menu, % this.AA.strMenuPath, Add
 			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
-			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "GuiShowFromEditThisMenu", "iconTaskMenuEditTask ") ; ##### adapt action to edit task
+			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
 		}
 		else
-			this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromEditThisMenu", "iconEditFavorite")
+			this.AddMenuIcon(o_L["MenuCustomizeThisMenu"], "GuiShowFromCustomizeThisMenu", "iconEditFavorite")
 	}
 	;-------------------------------------------------------------
 	
