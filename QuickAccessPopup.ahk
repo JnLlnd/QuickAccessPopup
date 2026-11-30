@@ -15370,10 +15370,7 @@ GeneratedMenuItemAlternativeRefused()
 ; refuse Alternative menu features (from Alternative menu or keyboard modifiers) on these items, return true if refused
 ;------------------------------------------------------------
 {
-	strModifier := (GetKeyState("LShift") ? "ShiftLeft" : "")
-		. (GetKeyState("LControl") ? "CtrlLeft" : "")
-		. (GetKeyState("RShift") ? "ShiftRight" : "")
-		. (GetKeyState("RControl") ? "CtrlRight" : "")
+	strModifier := GetModifierCode()
 
 	if (g_blnAlternativeMenu or (StrLen(strModifier) and StrLen(o_QAPfeatures.aaQAPfeaturesAlternativeCodeByModifierCodes[strModifier])))
 	{
@@ -23235,14 +23232,24 @@ GetAlternativeMenuModifierFromQuickLaunch:
 ; avoid conflict with hotkeys and avoid editing menu items not in favorites list
 if InStr("OpenFavorite|OpenFavoriteFromLastAction", g_strOpenFavoriteLabel)
 	or (A_ThisLabel = "GetAlternativeMenuModifierFromQuickLaunch")
-	g_strAlternativeMenuModifier := (GetKeyState("LShift") ? "ShiftLeft" : "")
-		. (GetKeyState("LControl") ? "CtrlLeft" : "")
-		. (GetKeyState("RShift") ? "ShiftRight" : "")
-		. (GetKeyState("RControl") ? "CtrlRight" : "")
+	g_strAlternativeMenuModifier := GetModifierCode()
 else
 	g_strAlternativeMenuModifier := ""
 
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetModifierCode()
+; return the code of the Shift/Ctrl keys currently pressed (e.g. "ShiftLeftCtrlLeft"), as used in o_QAPfeatures.aaQAPfeaturesAlternativeCodeByModifierCodes
+;------------------------------------------------------------
+{
+	return (GetKeyState("LShift") ? "ShiftLeft" : "")
+		. (GetKeyState("LControl") ? "CtrlLeft" : "")
+		. (GetKeyState("RShift") ? "ShiftRight" : "")
+		. (GetKeyState("RControl") ? "CtrlRight" : "")
+}
 ;------------------------------------------------------------
 
 
