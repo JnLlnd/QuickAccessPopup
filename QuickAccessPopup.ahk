@@ -14195,7 +14195,8 @@ g_blnInstallQCEAlreadyDisplayed := false ; reset when add dialog box is reopen
 
 ; must be before GuiFavoriteInit and GuiAddFavoriteSaveXpress or GuiAddFavoriteSaveXpressFromMsg
 g_strTypesForTabWindowOptions := "Folder|Special|FTP" . (o_Settings.Execution.blnTryWindowPosition.IniValue ? "Document|Application|URL|WindowsApp" : "") ; must start with "|"
-g_strTypesForTabAdvancedOptions := "|Folder|Document|Application|Special|URL|FTP|Snippet|QAP|QCE|Group|WindowsApp" ; must start with "|"
+g_strTypesForTabAdvancedOptions := "|Folder|Document|Application|Special|URL|FTP|Snippet|QAP|QCE|Group|WindowsApp|Menu|External|Text|Task" ; must start with "|"
+g_strTypesForTabAdvancedNotesOnly := "Menu|External|Text|Task" ; types with only the Notes field in Advanced Settings tab (for InStrFavoriteType)
 
 Gosub, GuiFavoriteInit ; set blnIsGroupMember
 
@@ -15650,7 +15651,11 @@ GuiFavoriteTabAdvancedSettings:
 
 Gui, 2:Tab, % ++intTabNumber
 
-if (o_EditedFavorite.AA.strFavoriteType = "Application")
+blnAdvancedNotesOnly := InStrFavoriteType(g_strTypesForTabAdvancedNotesOnly, o_EditedFavorite.AA.strFavoriteType) ; only the Notes field for these types
+
+if (blnAdvancedNotesOnly)
+	Gosub, GuiFavoriteTabAdvancedNotes ; nothing else in this tab
+else if (o_EditedFavorite.AA.strFavoriteType = "Application")
 {
 	Gui, 2:Add, Checkbox, x20 y50 w400 vf_blnFavoriteElevate, % o_L["DialogElevate"]
 	GuiControl, , f_blnFavoriteElevate, % (o_EditedFavorite.AA.blnFavoriteElevate = 1)	
@@ -15729,7 +15734,7 @@ else if !InStrFavoriteType("QAP|WindowsApp", o_EditedFavorite.AA.strFavoriteType
 	}
 }
 
-if !InStrFavoriteType("Group|Snippet|QAP|QCE|Folder", o_EditedFavorite.AA.strFavoriteType)
+if !(blnAdvancedNotesOnly) and !InStrFavoriteType("Group|Snippet|QAP|QCE|Folder", o_EditedFavorite.AA.strFavoriteType)
 {
 	Gui, 2:Add, Text, y+20 x20 w400  vf_lblFavoriteArguments, % o_L["DialogArgumentsLabel"] . " " . o_L["DialogUnavailableWithLiveFolders"] ; last part generally hidden but make room for when visible
 	Gui, 2:Font, , %g_strEditControlsFontName%
@@ -15754,14 +15759,34 @@ if (o_EditedFavorite.AA.strFavoriteType = "FTP")
 	GuiControl, , f_blnFavoriteFtpEncoding, % (g_blnNewFavoriteFtpEncoding = true)
 }
 
-Gui, 2:Add, Link, x20 y+10, % L(o_L["DialogSoundLabel"], AddUtm2Url("https://www.quickaccesspopup.com/can-i-play-a-sound-when-i-launch-a-favorite/", A_ThisLabel, "Help"), o_L["GuiHelp"])
-Gui, 2:Font, , %g_strEditControlsFontName%
-Gui, 2:Add, Edit, x20 y+10 vf_strFavoriteSoundLocation w300 h20, % o_EditedFavorite.AA.strFavoriteSoundLocation
-Gui, 2:Font
-Gui, 2:Add, Button, x+10 yp gButtonSelectFavoriteSoundLocation, % o_L["DialogBrowseButton"]
-Gui, 2:Add, Button, x+10 yp gButtonPlayFavoriteSoundLocation, % o_L["DialogPlay"]
+if !(blnAdvancedNotesOnly)
+{
+	Gui, 2:Add, Link, x20 y+10, % L(o_L["DialogSoundLabel"], AddUtm2Url("https://www.quickaccesspopup.com/can-i-play-a-sound-when-i-launch-a-favorite/", A_ThisLabel, "Help"), o_L["GuiHelp"])
+	Gui, 2:Font, , %g_strEditControlsFontName%
+	Gui, 2:Add, Edit, x20 y+10 vf_strFavoriteSoundLocation w300 h20, % o_EditedFavorite.AA.strFavoriteSoundLocation
+	Gui, 2:Font
+	Gui, 2:Add, Button, x+10 yp gButtonSelectFavoriteSoundLocation, % o_L["DialogBrowseButton"]
+	Gui, 2:Add, Button, x+10 yp gButtonPlayFavoriteSoundLocation, % o_L["DialogPlay"]
+
+	Gosub, GuiFavoriteTabAdvancedNotes ; at the bottom of the tab
+}
 
 saFavoriteSnippetOptions := ""
+blnAdvancedNotesOnly := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GuiFavoriteTabAdvancedNotes:
+; multi-line Notes field (strFavoriteNotes), at the top of the tab (8 rows) for types with only Notes in this tab, else at the bottom (3 rows)
+;------------------------------------------------------------
+
+Gui, 2:Add, Text, % "x20 " . (blnAdvancedNotesOnly ? "y50" : "y+20"), % o_L["DialogFavoriteNotes"]
+Gui, 2:Font, , %g_strEditControlsFontName%
+Gui, 2:Add, Edit, % "x20 y+5 w500 WantReturn vf_strFavoriteNotes r" . (blnAdvancedNotesOnly ? 8 : 3), % o_EditedFavorite.AA.strFavoriteNotes
+Gui, 2:Font
 
 return
 ;------------------------------------------------------------
@@ -18925,6 +18950,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 	o_EditedFavorite.AA.blnFavoriteDebug := f_blnFavoriteDebug
 	
 	o_EditedFavorite.AA.strFavoriteSoundLocation := strNewFavoriteSoundLocation
+	o_EditedFavorite.AA.strFavoriteNotes := f_strFavoriteNotes ; multi-line, end-of-lines encoded only when saved to ini file
 	o_EditedFavorite.AA.blnFavoriteAutoExec := blnFavoriteAutoExec
 
 	if (f_blnFavoriteFolderLive)
@@ -19207,6 +19233,7 @@ f_blnGroupRestoreMinimized := ""
 f_blnFavoriteDebug := ""
 f_blnFavoriteAutoExec := ""
 f_blnFavoriteTextGreyOut := ""
+f_strFavoriteNotes := ""
 
 objExternalMenu := ""
 strItemSelectedName := ""
@@ -34253,7 +34280,7 @@ class Container
 			; 25 strFavoriteDateModified, 26 intFavoriteUsageDb, 27 blnFavoriteFolderLiveHideIcons, 28 intFavoriteFolderLiveShowHiddenSystem,
 			; 29 blnFavoriteFolderLiveHideExtensions, 30 intFavoriteOpenSubFolder, 31 blnFavoriteFolderLiveRefreshManual, 32 strFavoriteGroupRestoreOptions
 			; 33 intFavoriteFolderLiveIconsSize, 34 blnFavoriteFolderLiveExcludeFolders, 35 blnFavoriteDebug, 36 blnFavoriteAutoExec
-			; 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions, 39 strTaskProperties
+			; 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions, 39 strTaskProperties, 40 strFavoriteNotes
 
 	;---------------------------------------------------------
 	{
@@ -34476,6 +34503,7 @@ class Container
 					. " " . oItem.AA.strFavoriteLoginName
 					. " " . oItem.AA.strFavoritePassword
 					. " " . oItem.AA.strFavoriteSoundLocation
+					. " " . oItem.AA.strFavoriteNotes
 					. " " . oItem.AA.oParentMenu.AA.strMenuPath
 			}
 			
@@ -35729,6 +35757,7 @@ class Container
 				? EscapePipes(oItem.AA.strTaskStartDate . "|" . oItem.AA.strTaskDueDate . "|" . oItem.AA.strTaskStatus
 					. "|" . oItem.AA.strTaskCategory . "|" . oItem.AA.strTaskEndDate)
 				: "") . "|" ; 39
+			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
 			Diag(A_ThisFunc, s_intIniLineSave . " " . oItem.AA.strFavoriteType, "ELAPSED")
 			IniWrite, %strIniLine%, %s_strIniFile%, Favorites-New, % "Favorite" . s_intIniLineSave
@@ -36306,7 +36335,7 @@ class Container
 			; 24 strFavoriteDateCreated, 25 strFavoriteDateModified, 26 intFavoriteUsageDb, 27 blnFavoriteFolderLiveHideIcons,
 			; 28 intFavoriteFolderLiveShowHiddenSystem, 29 blnFavoriteFolderLiveHideExtensions, 30 intFavoriteOpenSubFolder,
 			; 31 blnFavoriteFolderLiveRefreshManual, 32 strFavoriteGroupRestoreOptions, 33 intFavoriteFolderLiveIconsSize, 34 blnFavoriteFolderLiveExcludeFolders
-			; 35 blnFavoriteDebug, 36 blnFavoriteAutoExec, 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions, 39 strTaskProperties
+			; 35 blnFavoriteDebug, 36 blnFavoriteAutoExec, 37 blnReopenAfterLaunchingItem, 38 strAdaptiveMenuConditions, 39 strTaskProperties, 40 strFavoriteNotes
 			
 			this.AA.oParentMenu := oParentMenu
 			
@@ -36422,6 +36451,7 @@ class Container
 				this.InsertItemValue("strTaskCategory", saTaskProperties[4])
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
 			}
+			this.InsertItemValue("strFavoriteNotes", DecodeSnippet(UnEscapePipes(saFavorite[40]))) ; string, multi-line notes (end-of-lines, tabs and backticks encoded as in snippets)
 			
 			if (!StrLen(this.AA.strFavoriteIconResource) or this.AA.strFavoriteIconResource = "iconUnknown")
 			; get icon if not in ini file (occurs at first run wen loading default menu - or if error occured earlier)

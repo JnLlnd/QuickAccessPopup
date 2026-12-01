@@ -206,6 +206,7 @@ this["DialogFavoriteNameEmpty"] := "The favorite name is empty. Please choose a 
 this["DialogFavoriteNameNoSeparator"] := "This item name cannot include the reserved character ""~1~""."
 this["DialogFavoriteNameNotAllowed"] := "Favorites of type ""~1~"" are not allowed in groups. Please select another parent menu in the ""Menu Options"" tab."
 this["DialogFavoriteNameNotNew"] := "The name ""~1~"" is already used in this menu. Please choose a new name."
+this["DialogFavoriteNotes"] := "Notes"
 this["DialogFavoriteParentMenu"] := "Favorite parent menu or group"
 this["DialogFavoriteParentMenuMove"] := "Move favorite to this menu"
 this["DialogFavoriteRemoveExternalPrompt"] := "Remove the shared submenu ""~1~""`n(External settings ini file will NOT be deleted.)"
