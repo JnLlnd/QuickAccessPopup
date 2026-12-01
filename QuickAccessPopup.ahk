@@ -9764,6 +9764,9 @@ BuildMainMenuScheduled:
 BuildMainMenuWithStatusManualRefresh:
 ;------------------------------------------------------------
 
+if (A_ThisLabel <> "BuildMainMenuInit") ; at startup, the loading icon is already displayed
+	SetTrayIconRefreshing(true)
+
 Menu, % o_L["MainMenuName"], Add
 Menu, % o_L["MainMenuName"], DeleteAll
 if (g_blnUseColors)
@@ -9791,7 +9794,54 @@ o_MainMenu.BuildMenu(, (InStr(A_ThisLabel, "Init") or InStr(A_ThisLabel, "Manual
 if InStr(A_ThisLabel, "WithStatus")
 	SetCursor(false)
 
+if (A_ThisLabel <> "BuildMainMenuInit")
+	SetTrayIconRefreshing(false)
+
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+SetTrayIconRefreshing(blnStart)
+; blnStart true: show the loading tray icon and the "Refreshing menu" tooltip during menu refresh or rebuild
+; blnStart false: restore the tray icon and tooltip displayed before the refresh
+; calls can be nested (RefreshQAPMenu calls BuildMainMenu...), only the outer calls change and restore the icon and tooltip
+;------------------------------------------------------------
+{
+	static s_intNestingLevel := 0
+	static s_strIconFile
+	static s_strIconNumber
+	static s_strIconTip
+
+	if (blnStart)
+	{
+		s_intNestingLevel++
+		if (s_intNestingLevel > 1) ; already refreshing
+			return
+
+		; current tray icon (empty if default exe icon) and tooltip
+		s_strIconFile := A_IconFile
+		s_strIconNumber := A_IconNumber
+		s_strIconTip := A_IconTip
+
+		Try Menu, Tray, Icon, % o_JLicons.strFileLocation, 60, 1 ; 60 is iconQAPloading, last 1 to freeze icon during pause or suspend
+		Menu, Tray, Tip, % o_L["ToolTipRefreshing"]
+	}
+	else
+	{
+		if (s_intNestingLevel < 1) ; by safety, restore only after a start
+			return
+		s_intNestingLevel--
+		if (s_intNestingLevel > 0) ; outer refresh still in progress
+			return
+
+		if StrLen(s_strIconFile)
+			Try Menu, Tray, Icon, %s_strIconFile%, %s_strIconNumber%, 1 ; last 1 to freeze icon during pause or suspend
+		else
+			Try Menu, Tray, Icon, * ; fallback: restore default exe icon
+		Menu, Tray, Tip, %s_strIconTip% ; if empty, restore default tooltip
+	}
+}
 ;------------------------------------------------------------
 
 
@@ -9887,6 +9937,7 @@ if (o_Settings.MenuAdvanced.blnRefreshQAPMenuDebugBeep.IniValue)
 
 g_blnMenuReady := false
 g_blnRefreshQAPMenuInProgress := true
+SetTrayIconRefreshing(true)
 
 for strMenuName, o_ThisContainer in o_Containers.AA
 	if (o_ThisContainer.AA.strMenuType = "External")
@@ -9911,6 +9962,7 @@ if (A_ThisLabel <> "RefreshQAPMenuExternalOnly")
 		Gosub, BuildMainMenuWithStatusManualRefresh ; only here we load hotkeys, when user save favorites
 	}
 
+SetTrayIconRefreshing(false)
 g_blnMenuReady := true
 g_blnRefreshQAPMenuInProgress := false
 
