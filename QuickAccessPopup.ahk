@@ -14646,8 +14646,12 @@ if InStr("Menu|External|Group", o_EditedFavorite.AA.strFavoriteType)
 	Gosub, GroupInMenuChanged
 }
 
+if (o_EditedFavorite.AA.strFavoriteType = "Text")
+	; for Text Separators, strFavoriteLaunchWith contains the grey out boolean value (menu item disabled in BuildMenu)
+	Gui, 2:Add, Checkbox, % "x20 y+15 vf_blnFavoriteTextGreyOut " . (o_EditedFavorite.AA.strFavoriteLaunchWith ? "checked" : ""), % o_L["DialogFavoriteTextGreyOut"]
+
 ; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1), can be a submenu then all subitems are disabled or hidden (14)
-Gui, 2:Add, Checkbox, % "x20 y+" (InStr("Special|QAP", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
+Gui, 2:Add, Checkbox, % "x20 y+" (InStr("Special|QAP|Text", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
 	. " vf_blnFavoriteDisabled gCheckboxDisabledClicked " . (o_EditedFavorite.AA.intFavoriteDisabled = 1 ? "checked" : "")
 	, % (blnIsGroupMember ? o_L["DialogFavoriteDisabledGroupMember"] : o_L["DialogFavoriteDisabled"])
 if !(blnIsGroupMember)
@@ -18479,6 +18483,8 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 	}
 	else if InStr("|Menu|External|", "|" . o_EditedFavorite.AA.strFavoriteType, true)
 		o_EditedFavorite.AA.strFavoriteLaunchWith := f_blnIsAdaptiveMenu ; contains the Adaptive menu boolean value
+	else if (o_EditedFavorite.AA.strFavoriteType = "Text")
+		o_EditedFavorite.AA.strFavoriteLaunchWith := (f_blnFavoriteTextGreyOut ? 1 : "") ; contains the grey out boolean value (empty if unchecked)
 	else
 	{
 		if (o_EditedFavorite.AA.strFavoriteType = "Application" and o_EditedFavorite.AA.strFavoriteLaunchWith = "1" and StrLen(o_EditedFavorite.AA.strFavoriteArguments))
@@ -18704,6 +18710,7 @@ f_blnGroupRestoreStopIfError := ""
 f_blnGroupRestoreMinimized := ""
 f_blnFavoriteDebug := ""
 f_blnFavoriteAutoExec := ""
+f_blnFavoriteTextGreyOut := ""
 
 objExternalMenu := ""
 strItemSelectedName := ""
@@ -34464,6 +34471,8 @@ class Container
 					intMenuItemStatus := 0
 				else if (aaThisFavorite.strFavoriteType = "Group")
 					intMenuItemStatus := (aaThisFavorite.oSubMenu.ContainerCount() > 0)
+				else if (aaThisFavorite.strFavoriteType = "Text" and aaThisFavorite.strFavoriteLaunchWith) ; Text Separator with grey out option
+					intMenuItemStatus := 0
 				else
 					intMenuItemStatus := 1
 			}
