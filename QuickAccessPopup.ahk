@@ -34726,7 +34726,7 @@ class Container
 			if (aaThisFavorite.strFavoriteType = "Group")
 				strMenuItemLabel .= " " . g_strGroupIndicatorPrefix . aaThisFavorite.oSubmenu.ContainerCount() . g_strGroupIndicatorSuffix
 
-			if (aaThisFavorite.strFavoriteType = "Task" and StrLen(aaThisFavorite.strTaskStartDate))
+			if (aaThisFavorite.strFavoriteType = "Task") ; TaskNameWithDates handles tasks with start date, due date, both or none
 				strMenuItemLabel := this.TaskNameWithDates(strMenuItemLabel, aaThisFavorite)
 			
 			if StrLen(aaThisFavorite.strFavoriteShortcut) or StrLen(aaThisFavorite.strFavoriteHotstring)
