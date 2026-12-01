@@ -9833,6 +9833,9 @@ BuildMainMenuScheduled:
 BuildMainMenuWithStatusManualRefresh:
 ;------------------------------------------------------------
 
+if (A_ThisLabel <> "BuildMainMenuInit") ; at startup, the loading icon is already displayed
+	SetTrayIconRefreshing(true)
+
 Menu, % o_L["MainMenuName"], Add
 Menu, % o_L["MainMenuName"], DeleteAll
 if (g_blnUseColors)
@@ -9860,7 +9863,54 @@ o_MainMenu.BuildMenu(, (InStr(A_ThisLabel, "Init") or InStr(A_ThisLabel, "Manual
 if InStr(A_ThisLabel, "WithStatus")
 	SetCursor(false)
 
+if (A_ThisLabel <> "BuildMainMenuInit")
+	SetTrayIconRefreshing(false)
+
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+SetTrayIconRefreshing(blnStart)
+; blnStart true: show the loading tray icon and the "Refreshing menu" tooltip during menu refresh or rebuild
+; blnStart false: restore the tray icon and tooltip displayed before the refresh
+; calls can be nested (RefreshQAPMenu calls BuildMainMenu...), only the outer calls change and restore the icon and tooltip
+;------------------------------------------------------------
+{
+	static s_intNestingLevel := 0
+	static s_strIconFile
+	static s_strIconNumber
+	static s_strIconTip
+
+	if (blnStart)
+	{
+		s_intNestingLevel++
+		if (s_intNestingLevel > 1) ; already refreshing
+			return
+
+		; current tray icon (empty if default exe icon) and tooltip
+		s_strIconFile := A_IconFile
+		s_strIconNumber := A_IconNumber
+		s_strIconTip := A_IconTip
+
+		Try Menu, Tray, Icon, % o_JLicons.strFileLocation, 60, 1 ; 60 is iconQAPloading, last 1 to freeze icon during pause or suspend
+		Menu, Tray, Tip, % o_L["ToolTipRefreshing"]
+	}
+	else
+	{
+		if (s_intNestingLevel < 1) ; by safety, restore only after a start
+			return
+		s_intNestingLevel--
+		if (s_intNestingLevel > 0) ; outer refresh still in progress
+			return
+
+		if StrLen(s_strIconFile)
+			Try Menu, Tray, Icon, %s_strIconFile%, %s_strIconNumber%, 1 ; last 1 to freeze icon during pause or suspend
+		else
+			Try Menu, Tray, Icon, * ; fallback: restore default exe icon
+		Menu, Tray, Tip, %s_strIconTip% ; if empty, restore default tooltip
+	}
+}
 ;------------------------------------------------------------
 
 
@@ -9956,6 +10006,7 @@ if (o_Settings.MenuAdvanced.blnRefreshQAPMenuDebugBeep.IniValue)
 
 g_blnMenuReady := false
 g_blnRefreshQAPMenuInProgress := true
+SetTrayIconRefreshing(true)
 
 for strMenuName, o_ThisContainer in o_Containers.AA
 	if (o_ThisContainer.AA.strMenuType = "External")
@@ -9980,6 +10031,7 @@ if (A_ThisLabel <> "RefreshQAPMenuExternalOnly")
 		Gosub, BuildMainMenuWithStatusManualRefresh ; only here we load hotkeys, when user save favorites
 	}
 
+SetTrayIconRefreshing(false)
 g_blnMenuReady := true
 g_blnRefreshQAPMenuInProgress := false
 
@@ -14825,8 +14877,16 @@ if InStrFavoriteType("Menu|External|Group|Task", o_EditedFavorite.AA.strFavorite
 	Gosub, GroupInMenuChanged
 }
 
+if (o_EditedFavorite.AA.strFavoriteType = "Text")
+	; for Text Separators, strFavoriteLaunchWith contains the grey out boolean value (menu item disabled in BuildMenu)
+	Gui, 2:Add, Checkbox, % "x20 y+15 vf_blnFavoriteTextGreyOut " . (o_EditedFavorite.AA.strFavoriteLaunchWith ? "checked" : ""), % o_L["DialogFavoriteTextGreyOut"]
+
 ; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1), can be a submenu then all subitems are disabled or hidden (14)
+<<<<<<< HEAD
 Gui, 2:Add, Checkbox, % "x20 y+" (InStrFavoriteType("Special|QAP", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
+=======
+Gui, 2:Add, Checkbox, % "x20 y+" (InStr("Special|QAP|Text", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
+>>>>>>> prod_work/various
 	. " vf_blnFavoriteDisabled gCheckboxDisabledClicked " . (o_EditedFavorite.AA.intFavoriteDisabled = 1 ? "checked" : "")
 	, % (blnIsGroupMember ? o_L["DialogFavoriteDisabledGroupMember"] : o_L["DialogFavoriteDisabled"])
 if !(blnIsGroupMember)
@@ -18922,6 +18982,8 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 	}
 	else if InStrFavoriteType("Menu|External|Task", o_EditedFavorite.AA.strFavoriteType)
 		o_EditedFavorite.AA.strFavoriteLaunchWith := f_blnIsAdaptiveMenu ; contains the Adaptive menu boolean value
+	else if (o_EditedFavorite.AA.strFavoriteType = "Text")
+		o_EditedFavorite.AA.strFavoriteLaunchWith := (f_blnFavoriteTextGreyOut ? 1 : "") ; contains the grey out boolean value (empty if unchecked)
 	else
 	{
 		if (o_EditedFavorite.AA.strFavoriteType = "Application" and o_EditedFavorite.AA.strFavoriteLaunchWith = "1" and StrLen(o_EditedFavorite.AA.strFavoriteArguments))
@@ -19148,6 +19210,7 @@ f_blnGroupRestoreStopIfError := ""
 f_blnGroupRestoreMinimized := ""
 f_blnFavoriteDebug := ""
 f_blnFavoriteAutoExec := ""
+f_blnFavoriteTextGreyOut := ""
 
 objExternalMenu := ""
 strItemSelectedName := ""
@@ -34872,6 +34935,8 @@ class Container
 					intMenuItemStatus := 0
 				else if (aaThisFavorite.strFavoriteType = "Group")
 					intMenuItemStatus := (aaThisFavorite.oSubMenu.ContainerCount() > 0)
+				else if (aaThisFavorite.strFavoriteType = "Text" and aaThisFavorite.strFavoriteLaunchWith) ; Text Separator with grey out option
+					intMenuItemStatus := 0
 				else
 					intMenuItemStatus := 1
 			}
