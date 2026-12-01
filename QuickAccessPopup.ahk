@@ -14882,11 +14882,7 @@ if (o_EditedFavorite.AA.strFavoriteType = "Text")
 	Gui, 2:Add, Checkbox, % "x20 y+15 vf_blnFavoriteTextGreyOut " . (o_EditedFavorite.AA.strFavoriteLaunchWith ? "checked" : ""), % o_L["DialogFavoriteTextGreyOut"]
 
 ; favorite enabled and visible (0), disabled+hidden (1), enabled but hidden in menu and shortcut/hotstring active (-1), can be a submenu then all subitems are disabled or hidden (14)
-<<<<<<< HEAD
-Gui, 2:Add, Checkbox, % "x20 y+" (InStrFavoriteType("Special|QAP", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
-=======
-Gui, 2:Add, Checkbox, % "x20 y+" (InStr("Special|QAP|Text", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
->>>>>>> prod_work/various
+Gui, 2:Add, Checkbox, % "x20 y+" (InStrFavoriteType("Special|QAP|Text", o_EditedFavorite.AA.strFavoriteType) ? "10" : (o_EditedFavorite.AA.strFavoriteType = "Snippet" ? "30" : "15"))
 	. " vf_blnFavoriteDisabled gCheckboxDisabledClicked " . (o_EditedFavorite.AA.intFavoriteDisabled = 1 ? "checked" : "")
 	, % (blnIsGroupMember ? o_L["DialogFavoriteDisabledGroupMember"] : o_L["DialogFavoriteDisabled"])
 if !(blnIsGroupMember)
