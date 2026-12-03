@@ -7697,9 +7697,9 @@ strTaskDueDate := A_Now
 EnvAdd, strTaskDueDate, 7, Days
 FormatTime, strTaskDueDate, %strTaskDueDate%, yyyyMMdd
 strTaskDueDate .= "000000"
-; task properties sub-values: start date | due date | status | category | end date (empty status means automatic)
+; task properties sub-values: start date;due date;status;category;end date (empty status means automatic)
 AddToIniOneDefaultMenu(g_strMenuPathSeparator . " " . g_strAddThisMenuNameWithInstance . g_strMenuPathSeparatorWithSpaces . o_L["MenuMyTasksExampleName"]
-	, o_L["MenuMyTasksExampleName"], "Task", false, "", A_Now . "|" . strTaskDueDate . "|||")
+	, o_L["MenuMyTasksExampleName"], "Task", false, "", A_Now . ";" . strTaskDueDate . ";;;")
 AddToIniOneDefaultMenu("", o_L["MenuMyTasksExampleIntro"], "Text") ; text separator inviting to add favorites to the task
 AddToIniOneDefaultMenu("https://www.quickaccesspopup.com/what-are-tasks/", o_L["MenuMyTasksExampleLinkName"], "URL")
 AddToIniOneDefaultMenu("", L(o_L["MenuMyTasksExampleText"], o_L["MenuTaskMenuMarkAsDone"]), "Text") ; text separator inviting to use the task menu command
@@ -7896,7 +7896,7 @@ return
 
 ;------------------------------------------------------------
 AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := false, strCustomHotstring := "", strTaskProperties := "")
-; strTaskProperties: for Task type only, "start date|due date|status|category|end date" saved in field 39
+; strTaskProperties: for Task type only, "start date;due date;status;category;end date" saved in field 39
 ;------------------------------------------------------------
 {
 	global g_intNextFavoriteNumber
@@ -7944,7 +7944,7 @@ AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := 
 		
 		strNewIniLine := strFavoriteType . "|" . strName . "|" . strLocation . "|" . strIconResource . "||||||||||||||||" . strShortcut . "|" . strCustomHotstring
 		if StrLen(strTaskProperties)
-			strNewIniLine .= "||||||||||||||||||" . EscapePipes(strTaskProperties) . "|" ; empty fields 22 to 38, task properties in field 39
+			strNewIniLine .= "||||||||||||||||||" . strTaskProperties . "|" ; empty fields 22 to 38, task properties in field 39
 	}
 	
 	IniWrite, %strNewIniLine%, % o_Settings.strIniFile, Favorites, Favorite%g_intNextFavoriteNumber%
@@ -18928,7 +18928,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			; Done or Abandoned set manually, else automatic status according to dates
 			o_EditedFavorite.AA.strTaskStatus := UpdateTaskStatus((f_radTaskStatus2 ? "Done" : (f_radTaskStatus3 ? "Abandoned" : ""))
 				, o_EditedFavorite.AA.strTaskStartDate, o_EditedFavorite.AA.strTaskDueDate)
-			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" refused in GuiAddFavoriteSaveValidate
+			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" and ";" refused in GuiAddFavoriteSaveValidate
 			o_EditedFavorite.AA.strTaskEndDate := g_strNewTaskEndDate ; set or cleared by TaskStatusChanged
 		}
 	}
@@ -19511,9 +19511,9 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			strNewFavoriteLocation := (g_strSnippetFormat = "display" ? EncodeSnippet(strNewFavoriteLocation) : strNewFavoriteLocation)
 	}
 
-	if (o_EditedFavorite.AA.strFavoriteType = "Task") and InStr(f_strTaskCategory, "|")
+	if (o_EditedFavorite.AA.strFavoriteType = "Task") and (InStr(f_strTaskCategory, "|") or InStr(f_strTaskCategory, ";")) ; separators in ini file
 	{
-		Oops(2, o_L["DialogTaskCategoryNoPipe"])
+		Oops(2, o_L["DialogTaskCategoryNoSeparator"])
 		g_blnAbortSave := true
 		return
 	}
@@ -35752,10 +35752,11 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
-			; 39 task properties sub-values (fixed order, future values added at the end): start date | due date | status | category | end date
+			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date
+			; "|" and ";" are refused in category, other values never contain them
 			strIniLine .= (oItem.AA.strFavoriteType = "Task"
-				? EscapePipes(oItem.AA.strTaskStartDate . "|" . oItem.AA.strTaskDueDate . "|" . oItem.AA.strTaskStatus
-					. "|" . oItem.AA.strTaskCategory . "|" . oItem.AA.strTaskEndDate)
+				? oItem.AA.strTaskStartDate . ";" . oItem.AA.strTaskDueDate . ";" . oItem.AA.strTaskStatus
+					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate
 				: "") . "|" ; 39
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
@@ -36441,9 +36442,9 @@ class Container
 			this.InsertItemValue("strAdaptiveMenuConditions", UnEscapePipes(saFavorite[38])) ; string, list of conditions for an adaptive menu
 			if (saFavorite[1] = "Task")
 			{
-				; task properties sub-values (fixed order, future values added at the end): start date | due date | status | category | end date
-				; dates in AHK format YYYYMMDDHH24MISS; "|" is encoded as g_strEscapePipe in the ini file and refused in values when editing
-				saTaskProperties := StrSplit(UnEscapePipes(saFavorite[39]), "|")
+				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date
+				; dates in AHK format YYYYMMDDHH24MISS; "|" and ";" are refused in category when editing
+				saTaskProperties := StrSplit(saFavorite[39], ";")
 				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
 				this.InsertItemValue("strTaskDueDate", saTaskProperties[2])
 				this.InsertItemValue("strTaskStatus", saTaskProperties[3])
