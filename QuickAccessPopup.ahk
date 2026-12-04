@@ -13196,7 +13196,21 @@ if (o_Settings.SettingsWindow.blnDarkMode.IniValue and !g_blnLightMode)
 			Gui, Font, c%g_intControlColor% s%intLabelFontSize%, % g_strEditControlsFontName ; was Arial
 			GuiControl, Font, %strControl%
 		}
+		if InStr(strControl, "Button") ; for Checkbox and Radio controls only (push buttons keep their own light background)
+		{
+			ControlGet, intButtonStyle, Style, , %strControl%, ahk_id %g_strGui1Hwnd%
+			intButtonType := intButtonStyle & 0xF ; BS_TYPEMASK
+			if InStr("|2|3|4|5|6|9|", "|" . intButtonType . "|") ; BS_CHECKBOX, BS_AUTOCHECKBOX, BS_RADIOBUTTON, BS_3STATE, BS_AUTO3STATE, BS_AUTORADIOBUTTON
+			{
+				; themed checkboxes and radio buttons ignore the font color, remove the visual theme for this control
+				DllCall("uxtheme\SetWindowTheme", "ptr", strControlHwnd, "str", " ", "str", " ")
+				Gui, Font, c%g_intControlColor% s%intLabelFontSize%, % g_strEditControlsFontName
+				GuiControl, Font, %strControl%
+			}
+		}
 	}
+	intButtonStyle := ""
+	intButtonType := ""
 }
 
 saSettingsPosition := ""
