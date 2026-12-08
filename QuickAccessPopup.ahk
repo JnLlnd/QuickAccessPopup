@@ -33,6 +33,7 @@ HISTORY
 
 Version BETA: 12.4.9.2 (2026-12-##)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
+- new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
 
 Version BETA: 12.4.9.1 (2026-12-06)
  
@@ -15404,6 +15405,10 @@ Gui, 2:Add, ComboBox, x20 y+5 w300 vf_strTaskCategory, % GetTaskCategoriesList()
 Gui, 2:Font
 GuiControl, 2:Text, f_strTaskCategory, % o_EditedFavorite.AA.strTaskCategory ; set the edit field even if the category is not in the list
 
+; add the "Launch all items" command to the task menu
+Gui, 2:Add, Checkbox, % "x20 y+20 w500 vf_blnTaskLaunchAll " . (o_EditedFavorite.AA.blnTaskLaunchAll ? "checked" : "")
+	, % L(o_L["DialogTaskLaunchAll"], o_L["MenuLaunchAllItems"])
+
 strTaskStartDateTemp := ""
 strTaskDueDateTemp := ""
 strTaskStatusTemp := ""
@@ -15605,6 +15610,31 @@ oTaskItem := ""
 oTaskParentMenu := ""
 strTaskMenuInGuiTemp := ""
 intTaskGuiStyleTemp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskMenuLaunchAll:
+; "Launch all items" item at the bottom of a task menu (if enabled in the Task Options tab): launch all task items as for a group
+;------------------------------------------------------------
+
+if GeneratedMenuItemAlternativeRefused()
+	return
+
+; A_ThisMenu is the task's menu path, the task properties are in the Container.Item of this menu in its parent menu
+oTaskItem := (o_Containers.AA.HasKey(A_ThisMenu) ? o_Containers.AA[A_ThisMenu].GetContainerItem() : "")
+if IsObject(oTaskItem) and (oTaskItem.AA.strFavoriteType = "Task") ; by safety
+{
+	oTaskItem.aaTemp := Object() ; reset item temporary values
+	oTaskItem.aaTemp.strMenuTriggerLabel := g_strMenuTriggerLabel
+	; fake use of the old command label OpenFavoriteFromGroup used in different places to flag that a group member is being processed
+	oTaskItem.aaTemp.strOpenFavoriteLabel := "OpenFavoriteFromGroup"
+	oTaskItem.OpenGroup() ; error code not used here
+}
+
+oTaskItem := ""
 
 return
 ;------------------------------------------------------------
@@ -19014,6 +19044,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 				, o_EditedFavorite.AA.strTaskStartDate, o_EditedFavorite.AA.strTaskDueDate)
 			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" and ";" refused in GuiAddFavoriteSaveValidate
 			o_EditedFavorite.AA.strTaskEndDate := g_strNewTaskEndDate ; set or cleared by TaskStatusChanged
+			o_EditedFavorite.AA.blnTaskLaunchAll := f_blnTaskLaunchAll
 		}
 	}
 	else ; not a container
@@ -35377,6 +35408,10 @@ class Container
 				this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "CustomizeThisMenuFromGeneratedItem", "iconEditFavorite")
 				Menu, % this.AA.strMenuPath, Add
 			}
+			oTaskItem := this.GetContainerItem()
+			if IsObject(oTaskItem) and (oTaskItem.AA.blnTaskLaunchAll) ; option in the Task Options tab
+				this.AddMenuIcon(o_L["MenuLaunchAllItems"], "TaskMenuLaunchAll", "iconGroup", (this.ContainerCount() > 0)) ; disabled if task is empty
+			oTaskItem := ""
 			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
 		}
@@ -35836,11 +35871,11 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
-			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date
+			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all
 			; "|" and ";" are refused in category, other values never contain them
 			strIniLine .= (oItem.AA.strFavoriteType = "Task"
 				? oItem.AA.strTaskStartDate . ";" . oItem.AA.strTaskDueDate . ";" . oItem.AA.strTaskStatus
-					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate
+					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll
 				: "") . "|" ; 39
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
@@ -36526,7 +36561,7 @@ class Container
 			this.InsertItemValue("strAdaptiveMenuConditions", UnEscapePipes(saFavorite[38])) ; string, list of conditions for an adaptive menu
 			if (saFavorite[1] = "Task")
 			{
-				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date
+				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all
 				; dates in AHK format YYYYMMDDHH24MISS; "|" and ";" are refused in category when editing
 				saTaskProperties := StrSplit(saFavorite[39], ";")
 				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
@@ -36535,6 +36570,7 @@ class Container
 				this.InsertItemValue("strTaskStatus", UpdateTaskStatus(this.AA.strTaskStatus, this.AA.strTaskStartDate, this.AA.strTaskDueDate))
 				this.InsertItemValue("strTaskCategory", saTaskProperties[4])
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
+				this.InsertItemValue("blnTaskLaunchAll", saTaskProperties[6]) ; boolean, add "Launch all items" to the task menu
 			}
 			this.InsertItemValue("strFavoriteNotes", DecodeSnippet(UnEscapePipes(saFavorite[40]))) ; string, multi-line notes (end-of-lines, tabs and backticks encoded as in snippets)
 			
@@ -36593,7 +36629,7 @@ class Container
 		{
 			intOpenError := 0 ; no error by default
 			
-			if !(this.AA.oParentMenu.AA.strMenuType = "Group") ; if member of a group, aaTemp was reset in OpenGroup()
+			if !(this.AA.oParentMenu.AA.strMenuType = "Group" or this.aaTemp.blnLaunchedFromTask) ; if member of a group or a task launched from OpenGroup(), aaTemp was reset in OpenGroup()
 				this.aaTemp := Object() ; reset item temporary values
 			this.aaTemp.strMenuTriggerLabel := strMenuTriggerLabel
 			this.aaTemp.strOpenFavoriteLabel := strOpenFavoriteLabel
@@ -37619,14 +37655,29 @@ class Container
 				this.OpenGroupCloseExplorers()
 
 			intFolderItemsCount := 0
-			for intMemberNumber, oGroupMember in this.AA.oSubMenu.SA ; o_Containers.AA[o_L["MainMenuName"] . " " . objThisGroupFavorite.FavoriteLocation] 
+			for intMemberNumber, oGroupMember in this.AA.oSubMenu.SA ; o_Containers.AA[o_L["MainMenuName"] . " " . objThisGroupFavorite.FavoriteLocation]
 			{
-				if !IsObject(oGroupMember.aaTemp)
+				if (this.AA.strFavoriteType = "Task") ; launching all items of a task (see TaskMenuLaunchAll)
+				{
+					; unlike groups, tasks can contain items that cannot be launched: submenus, separators, text separators and dynamic menus
+					if InStrFavoriteType("Menu|External|Task|X|K|B|Text", oGroupMember.AA.strFavoriteType)
+						or (oGroupMember.AA.strFavoriteType = "QAP" and o_QAPFeatures.aaQAPFeaturesDynamicMenus.HasKey(oGroupMember.AA.strFavoriteLocation))
+						continue
 					oGroupMember.aaTemp := Object() ; reset item temporary values
-				
+					oGroupMember.aaTemp.blnLaunchedFromTask := true ; flag to keep aaTemp values in OpenFavorite()
+				}
+				else if !IsObject(oGroupMember.aaTemp)
+					oGroupMember.aaTemp := Object() ; reset item temporary values
+
 				if !(oGroupMember.AA.intFavoriteDisabled = 1) ; OK if hidden (-1)
 				{
-					if (oGroupMember.AA.strFavoriteType = "Folder" and oGroupMember.AA.intFavoriteFolderLiveLevels)
+					if (oGroupMember.AA.strFavoriteType = "Group") ; group in a task, launch all its items with the group's own options
+					{
+						oGroupMember.aaTemp.strMenuTriggerLabel := this.aaTemp.strMenuTriggerLabel
+						oGroupMember.aaTemp.strOpenFavoriteLabel := "OpenFavoriteFromGroup"
+						intOpenFavoriteError := oGroupMember.OpenGroup()
+					}
+					else if (oGroupMember.AA.strFavoriteType = "Folder" and oGroupMember.AA.intFavoriteFolderLiveLevels)
 					{
 						oGroupLiveFolderMenu := new Container("Menu", "GroupLiveFolderMenu") ; create a temporary container
 						oGroupLiveFolderMenu.SA[1] := oGroupMember ; attach to it the live folder menu to build and display
@@ -37647,7 +37698,8 @@ class Container
 							, "" ; never use target window when launched in a group
 							, "Launch") ; all favorites in group are for Launch, never navigate
 					}
-					
+					oGroupMember.aaTemp.blnLaunchedFromTask := "" ; aaTemp must be reset next time this item is opened alone
+
 					if (intOpenFavoriteError and StrSplit(oGroupMember.AA.strFavoriteGroupRestoreOptions, ";")[3]) ; 3 boolean stop if the app returns an error
 					{
 						Oops(0, o_L["DialogGroupRestoreStopIfError"], A_Index, oGroupMember.AA.strFavoriteName, oGroupMember.AA.strFavoriteLocation . "`nError code: " . intOpenFavoriteError)
@@ -37657,8 +37709,10 @@ class Container
 					{
 						; make sure empty value does not break the addition below
 						intMemberDelay := (StrSplit(oGroupMember.AA.strFavoriteGroupRestoreOptions, ";")[1] ? StrSplit(oGroupMember.AA.strFavoriteGroupRestoreOptions, ";")[1] : 0)
+						; tasks have no group restoring delay
+						intParentDelay := (oGroupMember.AA.oParentMenu.AA.intGroupRestoringDelay ? oGroupMember.AA.oParentMenu.AA.intGroupRestoringDelay : 0)
 						; parent menu delay + group member (1) integer additional delay after launching member (in ms) + 200 ms as minimal default delay
-						Sleep, % oGroupMember.AA.oParentMenu.AA.intGroupRestoringDelay + intMemberDelay + 200 ; 200 ms minimum delay
+						Sleep, % intParentDelay + intMemberDelay + 200 ; 200 ms minimum delay
 					}
 				}
 			}
