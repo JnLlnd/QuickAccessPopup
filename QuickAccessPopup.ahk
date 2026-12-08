@@ -35,6 +35,9 @@ Version BETA: 12.4.9.2 (2026-12-##)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
 - new command "Pin to Main menu" in the task menu (and option in the "Task Options" tab) to display the task at the top of the Main menu, followed by a separator; use "Unpin from Main menu" to remove it (pinned tasks are displayed in the order of the menus, with the 📌 prefix, and are not displayed if they are hidden in their own menu)
+- new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it by clicking the column headers
+- in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; changes are saved (or cancelled) in the Customize window after closing the dialog box
+- the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
 
 Version BETA: 12.4.9.1 (2026-12-06)
  
@@ -6051,6 +6054,15 @@ global g_intGroupInMenuHeaderItems := 2 ; number of items inserted at top of the
 global g_intPinnedTasksHeaderItems := 0 ; number of items inserted at top of the Main menu (pinned tasks and separator), set in AddPinnedTasks
 global g_blnHasPinnedTasks := false ; true if at least one task was pinned when loading favorites, avoid scanning menus if no task is pinned
 global g_strPinnedTaskPrefix := "📌 " ; prefix of pinned tasks names at top of Main menu (also keeps them unique from items in Main menu)
+global g_strTaskStatusCodes := "Upcoming|InProgress|Overdue|Done|Abandoned" ; order of status filters and status icons in Manage Tasks
+global g_blnEditTaskOptionsTab := false ; true to open the Edit Favorite dialog box on the "Task Options" tab (from "Edit this task" in task menu or "Edit" in Manage Tasks)
+global g_blnManageTasksOpen := false ; true while the Manage Tasks dialog box is open (generated task commands and Alternative menu are refused)
+global g_saManageTasks ; tasks collected in Manage Tasks, the hidden last column of the list is the index in this array
+global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external settings files while Manage Tasks is open
+global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
+global g_intManageTasksSortColumn ; column sorted in Manage Tasks list (visible column number)
+global g_blnManageTasksSortDesc ; true if Manage Tasks list is sorted in descending order
+global g_strManageTasksButtons := "f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageRemove|f_btnTasksManageClose"
 global g_strGuiMenuSeparator := "----------------" ;  single-line displayed as line separators, allowed in item names
 global g_strGuiMenuSeparatorShort := "---" ;  short single-line displayed as line separators, allowed in item names
 global g_strGuiDoubleLine := "===" ;  double-line displayed in column break and end of menu indicators, allowed in item names
@@ -8584,7 +8596,7 @@ o_Containers.AA["menuBarSpecialSearch"].LoadFavoritesFromTable(saMenuItemsTable)
 o_Containers.AA["menuBarSpecialSearch"].BuildMenu(true) ; true for numeric shortcut already inserted
 
 aaMenuToolsL := o_L.InsertAmpersand(true, "ControlToolTipSearchButton", "DialogExtendedSearch", "DialogSearchSpecial", "GuiQuickLaunchTitle", "MenuRestoreQuickLaunchWindowPosition"
-	, "GuiSearchAndReplaceTitle", "DialogHotkeysManage", "DialogHotstringsManage", "DialogIconsManage", "MenuRefreshMenu", "MenuResetQAPSpecialDefaultNames", "MenuSuspendHotkeys"
+	, "GuiSearchAndReplaceTitle", "DialogHotkeysManage", "DialogHotstringsManage", "DialogIconsManage", "DialogTasksManage", "MenuRefreshMenu", "MenuResetQAPSpecialDefaultNames", "MenuSuspendHotkeys"
 	, "MenuRestoreSettingsWindowPosition", "ControlToolTipAlwaysOnTopOff", "MenuRestoreAllFonts")
 saMenuItemsTable := Object()
 saMenuItemsTable.Push(["GuiQuickLaunch", aaMenuToolsL["GuiQuickLaunchTitle"] . "`tShift+Ctrl+Q", "", "iconNoIcon"])
@@ -8598,6 +8610,7 @@ saMenuItemsTable.Push(["X"])
 saMenuItemsTable.Push(["GuiHotkeysManage", aaMenuToolsL["DialogHotkeysManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["GuiHotkeysManageHotstrings", aaMenuToolsL["DialogHotstringsManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["GuiIconsManage", aaMenuToolsL["DialogIconsManage"], "", "iconNoIcon"])
+saMenuItemsTable.Push(["GuiTasksManage", aaMenuToolsL["DialogTasksManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["X"])
 saMenuItemsTable.Push(["RefreshQAPMenu", aaMenuToolsL["MenuRefreshMenu"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["ResetQAPSpecialDefaultNames", aaMenuToolsL["MenuResetQAPSpecialDefaultNames"], "", "iconNoIcon"])
@@ -9821,24 +9834,34 @@ RefreshContainerInGuiFromShortcut:
 if !(A_ThisLabel = "RefreshContainerInGuiFromShortcut") and !(o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Container In Gui}")) ; we don't have this QAP features in at least one menu
 	return
 
-o_Containers.AA[o_L["MenuContainerInGui"]].SA := Object() ; reset array
-for intKey, oItem in o_MenuInGui.SA
-{
-	oItemCopy := oItem.BackupItem() ; copy items to keep original untouched
-	oItemCopy.AA.strExpandedMenuItemLabel := "" ; reset expanded label to avoid false duplicate when building menu
-	while !o_Containers.AA[o_L["MenuContainerInGui"]].FavoriteNameIsUnique(oItemCopy.AA.strFavoriteName)
-		oItemCopy.AA.strFavoriteName := AddUniqueSuffix(oItemCopy.AA.strFavoriteName)
-	o_Containers.AA[o_L["MenuContainerInGui"]].SA[intKey] := oItemCopy
-}
-o_Containers.AA[o_L["MenuContainerInGui"]].AA.intMenuIconsSize := o_MenuInGui.AA.intMenuIconsSize
-
-if (A_ThisLabel = "RefreshContainerInGuiFromShortcut")
-	g_intNbLiveFolderItems := 0
-o_Containers.AA[o_L["MenuContainerInGui"]].BuildMenu(, , , true)
-
-oItemCopy := ""
+LoadContainerInGuiCopy(o_MenuInGui, (A_ThisLabel = "RefreshContainerInGuiFromShortcut"))
 
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+LoadContainerInGuiCopy(oSourceContainer, blnResetLiveFolderItems)
+; copy the items of oSourceContainer to the "Container In Gui" menu and build this menu
+; (used for the menu of the container in the Customize window and for the task menu shown from Manage Tasks)
+;------------------------------------------------------------
+{
+	oContainerInGui := o_Containers.AA[o_L["MenuContainerInGui"]]
+	oContainerInGui.SA := Object() ; reset array
+	for intKey, oItem in oSourceContainer.SA
+	{
+		oItemCopy := oItem.BackupItem() ; copy items to keep original untouched
+		oItemCopy.AA.strExpandedMenuItemLabel := "" ; reset expanded label to avoid false duplicate when building menu
+		while !oContainerInGui.FavoriteNameIsUnique(oItemCopy.AA.strFavoriteName)
+			oItemCopy.AA.strFavoriteName := AddUniqueSuffix(oItemCopy.AA.strFavoriteName)
+		oContainerInGui.SA[intKey] := oItemCopy
+	}
+	oContainerInGui.AA.intMenuIconsSize := oSourceContainer.AA.intMenuIconsSize
+
+	if (blnResetLiveFolderItems)
+		g_intNbLiveFolderItems := 0
+	oContainerInGui.BuildMenu(, , , true)
+}
 ;------------------------------------------------------------
 
 
@@ -14393,6 +14416,10 @@ if (intGui2Height < 544) ; minimum height since v8.7.0.9.2
 WinMove, ahk_id %g_strGui2Hwnd%, , , , %intGui2Width%, %intGui2Height% ; restore only size, always position relative to Settings window
 Gosub, ShowGui2AndDisableGui1
 
+if (g_blnEditTaskOptionsTab and o_EditedFavorite.AA.strFavoriteType = "Task") ; from "Edit this task" in task menu or "Edit" in Manage Tasks
+	GuiControl, 2:ChooseString, f_intAddFavoriteTab, % " " . o_L["DialogAddFavoriteTabsTask"] ; space (only) before tab name
+g_blnEditTaskOptionsTab := false
+
 if (o_EditedFavorite.AA.strFavoriteName = o_L["ToolTipRetrievingWebPageTitle"])
 {
 	; GuiControl, Disable, f_strFavoriteShortName ; stop disabling the control to avoid locking in case of error when getting the title
@@ -14410,6 +14437,7 @@ if (SubStr(o_EditedFavorite.AA.strFavoriteName, 1, 3) = "::{")
 }
 
 GuiAddFavoriteCleanup:
+g_blnEditTaskOptionsTab := false ; also reset here if the dialog box was aborted
 g_strNewLocation := ""
 g_blnAbortEdit := ""
 o_ExternalMenu := ""
@@ -15514,8 +15542,15 @@ GroupInMenuOriginalPath(strMenuPath)
 GeneratedMenuItemAlternativeRefused()
 ; menu items generated by QAP ("Customize this...", "Mark as done", "Edit this task") call their label directly, without OpenFavorite,
 ; refuse Alternative menu features (from Alternative menu or keyboard modifiers) on these items, return true if refused
+; also refuse these items while the Manage Tasks dialog box is open (they would conflict with this dialog box and its pending changes)
 ;------------------------------------------------------------
 {
+	if (g_blnManageTasksOpen)
+	{
+		Oops(0, o_L["DialogTasksManageOpen"])
+		return true
+	}
+
 	strModifier := GetModifierCode()
 
 	if (g_blnAlternativeMenu or (StrLen(strModifier) and StrLen(o_QAPfeatures.aaQAPfeaturesAlternativeCodeByModifierCodes[strModifier])))
@@ -15545,6 +15580,7 @@ if !o_Containers.AA.HasKey(A_ThisMenu) or (o_Containers.AA[A_ThisMenu].AA.strMen
 ; show the Settings window with the task's menu (A_ThisMenu) in the list,
 ; then edit the task item in its parent menu (GuiEditMenuFromGui switches o_MenuInGui to the parent menu and back after save or cancel)
 Gosub, GuiShowFromCustomizeThisMenu
+g_blnEditTaskOptionsTab := true ; open the dialog box on the "Task Options" tab
 Gosub, GuiEditMenuFromGui
 
 return
@@ -15647,18 +15683,30 @@ if GeneratedMenuItemAlternativeRefused()
 
 ; A_ThisMenu is the task's menu path, the task properties are in the Container.Item of this menu in its parent menu
 oTaskItem := (o_Containers.AA.HasKey(A_ThisMenu) ? o_Containers.AA[A_ThisMenu].GetContainerItem() : "")
-if IsObject(oTaskItem) and (oTaskItem.AA.strFavoriteType = "Task") ; by safety
+LaunchAllTaskItems(oTaskItem)
+
+oTaskItem := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+LaunchAllTaskItems(oTaskItem)
+; launch all items of a task as for a group (from the task menu or from Manage Tasks)
+;------------------------------------------------------------
 {
+	global g_strMenuTriggerLabel
+
+	if !IsObject(oTaskItem) or (oTaskItem.AA.strFavoriteType <> "Task") ; by safety
+		return
+
 	oTaskItem.aaTemp := Object() ; reset item temporary values
 	oTaskItem.aaTemp.strMenuTriggerLabel := g_strMenuTriggerLabel
 	; fake use of the old command label OpenFavoriteFromGroup used in different places to flag that a group member is being processed
 	oTaskItem.aaTemp.strOpenFavoriteLabel := "OpenFavoriteFromGroup"
 	oTaskItem.OpenGroup() ; error code not used here
 }
-
-oTaskItem := ""
-
-return
 ;------------------------------------------------------------
 
 
@@ -20739,6 +20787,666 @@ return
 
 
 ;============================================================
+GuiTasksManage:
+GuiTasksManageFromQAPFeature:
+; Manage Tasks dialog box: global view of the tasks in all menus, changes are made to menus objects and saved (or cancelled) in the Customize window
+;------------------------------------------------------------
+
+if !(g_blnMenuReady)
+	return
+
+gosub, CheckShowSettings
+
+intWidth := 980
+
+Gui, 1:Submit, NoHide
+g_intOriginalMenuPosition := (LV_GetCount() ? (LV_GetNext() ? LV_GetNext() : 0xFFFF) : 1) ; to restore position in listview after closing
+
+g_saManageTasks := Object()
+g_aaManageTasksReadOnlyByFile := Object()
+g_aaManageTasksRemovedContainers := Object()
+g_intManageTasksSortColumn := 5 ; sort by due date
+g_blnManageTasksSortDesc := false
+
+strGuiTitle := L(o_L["DialogTasksManageTitle"], g_strAppNameText, g_strAppVersion)
+Gui, 2:New, +Hwndg_strGui2Hwnd +Resize, %strGuiTitle%
+Gui, 2:+Owner1
+Gui, 2:+OwnDialogs
+if (g_blnUseColors)
+	Gui, 2:Color, %g_strGuiWindowColor%
+
+Gui, 2:Font, w600
+Gui, 2:Add, Text, x10 y10, % L(o_L["DialogTasksManageAbout"], g_strAppNameText)
+Gui, 2:Font
+Gui, 2:Add, Link, x+5 yp, % "(<a href=""" . AddUtm2Url("https://www.quickaccesspopup.com/what-are-tasks/", A_ThisLabel, "Help") . """>" . o_L["GuiHelp"] . "</a>)"
+Gui, 2:Add, Text, x10 y+10 w%intWidth%, % o_L["DialogTasksManageIntro"]
+
+; filters: status (Active, each status or All), category (All, none or each category) and search in task name
+strTasksManageStatusList := o_L["DialogTasksManageFilterActive"] . "||"
+for intIndex, strStatus in StrSplit(g_strTaskStatusCodes, "|")
+	strTasksManageStatusList .= GetTaskStatusLabel(strStatus) . "|"
+strTasksManageStatusList .= o_L["DialogTasksManageFilterAll"]
+strTasksManageCategories := GetTaskCategoriesList()
+
+Gui, 2:Add, Text, x10 y+15, % o_L["DialogTaskStatus"]
+Gui, 2:Add, DropDownList, x+5 yp-4 w150 vf_drpTasksManageStatus gTasksManageFiltersChanged AltSubmit, %strTasksManageStatusList%
+Gui, 2:Add, Text, x+20 yp+4, % o_L["DialogTaskCategory"]
+Gui, 2:Add, DropDownList, x+5 yp-4 w200 vf_drpTasksManageCategory gTasksManageFiltersChanged
+	, % o_L["DialogTasksManageFilterAll"] . "||" . o_L["DialogTasksManageFilterNoCategory"] . (StrLen(strTasksManageCategories) ? "|" . strTasksManageCategories : "")
+Gui, 2:Add, Text, x+20 yp+4, % o_L["DialogTasksManageSearch"]
+Gui, 2:Add, Edit, x+5 yp-4 w200 vf_strTasksManageSearch gTasksManageFiltersChanged
+
+; Status|Task Name|Category|Start|Due|End|Menu|Pinned|Items|Start ISO (hidden)|Due ISO (hidden)|End ISO (hidden)|Index (hidden)
+saTasksManageHeader := StrSplit(o_L["DialogTasksManageListHeader"], "|")
+saTasksManageHeader.InsertAt(8, Trim(g_strPinnedTaskPrefix))
+strTasksManageHeader := ""
+for intIndex, strHeader in saTasksManageHeader
+	strTasksManageHeader .= strHeader . "|"
+strTasksManageHeader .= "Start (hidden)|Due (hidden)|End (hidden)|Index (hidden)"
+
+; NoSort: sorting is done in TasksManageListEvents (dates are sorted on hidden ISO columns)
+Gui, 2:Add, ListView
+	, % "vf_lvTasksManageList HwndstrTasksManageListHwnd Count64 AltSubmit NoSort gTasksManageListEvents x10 y+10 w" . intWidth . " h340 "
+	. (g_blnUseColors ? "c" . g_strGuiListviewTextColor . " Background" . g_strGuiListviewBackgroundColor : "")
+	, %strTasksManageHeader%
+Gui, 2:ListView, f_lvTasksManageList
+LV_ModifyCol(9, "Integer")
+
+; status icons, in the order of g_strTaskStatusCodes (the image list is destroyed with the ListView)
+intTasksManageImageList := IL_Create(5)
+for intIndex, strStatus in StrSplit(g_strTaskStatusCodes, "|")
+{
+	ParseIconResource(GetTaskStatusIcon(strStatus), strIconFile, intIconIndex)
+	IL_Add(intTasksManageImageList, strIconFile, intIconIndex)
+}
+LV_SetImageList(intTasksManageImageList)
+
+; buttons (Pin button created with the longest of Pin and Unpin labels)
+Gui, 2:Add, Button, x10 y+15 vf_btnTasksManageEdit gTasksManageEdit Disabled, % o_L["DialogTasksManageButtonEdit"]
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageItems gTasksManageItems Disabled, % o_L["DialogTasksManageButtonItems"]
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageDone gTasksManageMarkDone Disabled, % o_L["DialogTasksManageButtonDone"]
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManagePin gTasksManagePin Disabled
+	, % (StrLen(o_L["DialogTasksManageButtonUnpin"]) > StrLen(o_L["DialogTasksManageButtonPin"]) ? o_L["DialogTasksManageButtonUnpin"] : o_L["DialogTasksManageButtonPin"])
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageLaunchAll gTasksManageLaunchAll Disabled, % o_L["DialogTasksManageButtonLaunchAll"]
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageShowMenu gTasksManageShowMenu Disabled, % o_L["DialogTasksManageButtonShowMenu"]
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageRemove gTasksManageRemove Disabled, % o_L["DialogTasksManageButtonRemove"]
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageClose gGuiTasksManageClose, % o_L["GuiClose"]
+GuiControl, 2:, f_btnTasksManagePin, % o_L["DialogTasksManageButtonPin"]
+
+Gosub, TasksManageListLoad
+
+; widen the list if its columns need more space (up to the monitor work area width), the window is autosized when shown
+intTasksManageColumnsWidth := 0
+Loop, 9 ; visible columns
+{
+	SendMessage, 0x101D, % A_Index - 1, 0, , ahk_id %strTasksManageListHwnd% ; LVM_GETCOLUMNWIDTH
+	intTasksManageColumnsWidth += ErrorLevel
+}
+intTasksManageColumnsWidth := (intTasksManageColumnsWidth * 96 // A_ScreenDPI) + 30 ; columns width in pixels (unscaled), add vertical scrollbar and borders
+SysGet, intMonitorWorkArea, MonitorWorkArea
+intTasksManageMaxWidth := ((intMonitorWorkAreaRight - intMonitorWorkAreaLeft) * 96 // A_ScreenDPI) - 60
+if (intTasksManageColumnsWidth > intWidth)
+	GuiControl, 2:Move, f_lvTasksManageList, % "w" . (intTasksManageColumnsWidth < intTasksManageMaxWidth ? intTasksManageColumnsWidth : intTasksManageMaxWidth)
+
+GuiCenterButtons(g_strGui2Hwnd, 10, 5, 20, "f_btnTasksManageEdit", "f_btnTasksManageItems", "f_btnTasksManageDone", "f_btnTasksManagePin"
+	, "f_btnTasksManageLaunchAll", "f_btnTasksManageShowMenu", "f_btnTasksManageRemove", "f_btnTasksManageClose")
+
+g_blnManageTasksOpen := true ; before showing the window (used in 2GuiSize)
+Gosub, ShowGui2AndDisableGui1
+Gui, 2:+MinSize ; current size is the minimum size
+GuiControl, 2:Focus, f_lvTasksManageList
+
+intWidth := ""
+strGuiTitle := ""
+strTasksManageStatusList := ""
+strTasksManageCategories := ""
+saTasksManageHeader := ""
+strTasksManageHeader := ""
+strHeader := ""
+strStatus := ""
+strIconFile := ""
+intIconIndex := ""
+intTasksManageImageList := ""
+intTasksManageColumnsWidth := ""
+intTasksManageMaxWidth := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageListLoad:
+TasksManageFiltersChanged:
+; load the tasks in Manage Tasks list according to filters and sort order, keep the selected tasks selected
+; after an action (TasksManageListLoad), if no selected task remains in the list, select the row at the position of the first selected row
+;------------------------------------------------------------
+
+Gui, 2:Default
+Gui, 2:ListView, f_lvTasksManageList
+GuiControlGet, intTasksManageStatusFilter, 2:, f_drpTasksManageStatus ; 1 Active, 2 to 6 one status of g_strTaskStatusCodes, 7 All
+GuiControlGet, strTasksManageCategoryFilter, 2:, f_drpTasksManageCategory
+GuiControlGet, strTasksManageSearchFilter, 2:, f_strTasksManageSearch
+strTasksManageSearchFilter := Trim(strTasksManageSearchFilter)
+saTasksManageStatusCodes := StrSplit(g_strTaskStatusCodes, "|")
+
+; remember the selected tasks (keep the previous tasks array until the end to keep the objects addresses valid)
+aaTasksManageSelected := Object()
+intTasksManageFirstSelectedRow := LV_GetNext()
+for intIndex, oTasksManageTask in TasksManageGetSelected()
+	aaTasksManageSelected[&oTasksManageTask] := ""
+saTasksManagePrevious := g_saManageTasks
+
+g_saManageTasks := Object()
+o_MainMenu.CollectTasks(g_saManageTasks)
+
+GuiControl, 2:-Redraw, f_lvTasksManageList
+LV_Delete()
+strTasksManageEmptyDate := (g_blnManageTasksSortDesc ? "00000000000000" : "99999999999999") ; tasks without date at the end of the list in both sort orders
+for intTasksManageIndex, oTasksManageTask in g_saManageTasks
+{
+	aaTasksManageTask := oTasksManageTask.AA
+	aaTasksManageTask.strTaskStatus := UpdateTaskStatus(aaTasksManageTask.strTaskStatus, aaTasksManageTask.strTaskStartDate, aaTasksManageTask.strTaskDueDate)
+
+	if (intTasksManageStatusFilter = 1 and InStr("|Done|Abandoned|", "|" . aaTasksManageTask.strTaskStatus . "|"))
+		or (intTasksManageStatusFilter > 1 and intTasksManageStatusFilter <= saTasksManageStatusCodes.MaxIndex() + 1
+			and aaTasksManageTask.strTaskStatus <> saTasksManageStatusCodes[intTasksManageStatusFilter - 1])
+		continue
+	if (strTasksManageCategoryFilter = o_L["DialogTasksManageFilterNoCategory"] and StrLen(aaTasksManageTask.strTaskCategory))
+		or (strTasksManageCategoryFilter <> o_L["DialogTasksManageFilterAll"] and strTasksManageCategoryFilter <> o_L["DialogTasksManageFilterNoCategory"]
+			and aaTasksManageTask.strTaskCategory <> strTasksManageCategoryFilter)
+		continue
+	if StrLen(strTasksManageSearchFilter) and !InStr(aaTasksManageTask.strFavoriteName, strTasksManageSearchFilter)
+		continue
+
+	intTasksManageIcon := 0
+	for intIndex, strStatus in saTasksManageStatusCodes
+		if (strStatus = aaTasksManageTask.strTaskStatus)
+			intTasksManageIcon := intIndex
+
+	; Status|Task Name|Category|Start|Due|End|Menu|Pinned|Items|Start ISO (hidden)|Due ISO (hidden)|End ISO (hidden)|Index (hidden)
+	LV_Add("Icon" . intTasksManageIcon
+		, GetTaskStatusLabel(aaTasksManageTask.strTaskStatus)
+		, aaTasksManageTask.strFavoriteName
+		, aaTasksManageTask.strTaskCategory
+		, o_MainMenu.FormatTaskDateTime(aaTasksManageTask.strTaskStartDate, true)
+		, o_MainMenu.FormatTaskDateTime(aaTasksManageTask.strTaskDueDate, true)
+		, o_MainMenu.FormatTaskDateTime(aaTasksManageTask.strTaskEndDate, true)
+		, aaTasksManageTask.oParentMenu.AA.strMenuPath
+		, (aaTasksManageTask.blnTaskPinned ? Trim(g_strPinnedTaskPrefix) : "")
+		, TaskItemsCount(oTasksManageTask)
+		, (StrLen(aaTasksManageTask.strTaskStartDate) ? aaTasksManageTask.strTaskStartDate : strTasksManageEmptyDate)
+		, (StrLen(aaTasksManageTask.strTaskDueDate) ? aaTasksManageTask.strTaskDueDate : strTasksManageEmptyDate)
+		, (StrLen(aaTasksManageTask.strTaskEndDate) ? aaTasksManageTask.strTaskEndDate : strTasksManageEmptyDate)
+		, intTasksManageIndex)
+	if aaTasksManageSelected.HasKey(&oTasksManageTask)
+		LV_Modify(LV_GetCount(), "Select")
+}
+
+; sort (dates columns 4 to 6 are sorted on hidden ISO columns 10 to 12)
+LV_ModifyCol((g_intManageTasksSortColumn >= 4 and g_intManageTasksSortColumn <= 6 ? g_intManageTasksSortColumn + 6 : g_intManageTasksSortColumn)
+	, (g_blnManageTasksSortDesc ? "SortDesc" : "Sort"))
+
+Loop, 9 ; visible columns
+	LV_ModifyCol(A_Index, "AutoHdr")
+Loop, 4 ; hidden columns
+	LV_ModifyCol(A_Index + 9, 0)
+
+if !LV_GetNext() and (A_ThisLabel = "TasksManageListLoad") and (intTasksManageFirstSelectedRow) and LV_GetCount()
+	LV_Modify((intTasksManageFirstSelectedRow <= LV_GetCount() ? intTasksManageFirstSelectedRow : LV_GetCount()), "Select")
+if LV_GetNext()
+	LV_Modify(LV_GetNext(), "Focus Vis")
+
+GuiControl, 2:+Redraw, f_lvTasksManageList
+
+Gosub, TasksManageButtonsUpdate
+
+intTasksManageStatusFilter := ""
+strTasksManageCategoryFilter := ""
+strTasksManageSearchFilter := ""
+saTasksManageStatusCodes := ""
+aaTasksManageSelected := ""
+intTasksManageFirstSelectedRow := ""
+saTasksManagePrevious := ""
+strTasksManageEmptyDate := ""
+intTasksManageIndex := ""
+oTasksManageTask := ""
+aaTasksManageTask := ""
+intTasksManageIcon := ""
+intIndex := ""
+strStatus := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageListEvents:
+;------------------------------------------------------------
+
+Gui, 2:ListView, f_lvTasksManageList
+
+if (A_GuiEvent = "DoubleClick")
+{
+	if (LV_GetCount("Selected") = 1)
+		Gosub, TasksManageEdit
+}
+else if (A_GuiEvent = "ColClick")
+{
+	; click on the sorted column reverses the sort order
+	g_blnManageTasksSortDesc := (A_EventInfo = g_intManageTasksSortColumn ? !g_blnManageTasksSortDesc : false)
+	g_intManageTasksSortColumn := A_EventInfo
+	Gosub, TasksManageFiltersChanged
+}
+else if (A_GuiEvent == "I") ; item changed (selection)
+	Gosub, TasksManageButtonsUpdate
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageButtonsUpdate:
+; enable buttons according to the selected tasks: Edit, Items, Launch all and Show menu for one task only;
+; Done, Pin/Unpin and Remove for one or more tasks not in read-only shared menus (Done if one task is active, Pin if all tasks have the same pinned state)
+;------------------------------------------------------------
+
+if !(g_blnManageTasksOpen) ; window was closed before this event was processed
+	return
+
+Gui, 2:Default
+Gui, 2:ListView, f_lvTasksManageList
+saTasksManageSelected := TasksManageGetSelected()
+intTasksManageNbSelected := saTasksManageSelected.Length()
+
+blnTasksManageReadOnly := false
+blnTasksManageActive := false
+intTasksManageNbPinned := 0
+for intIndex, oTasksManageTask in saTasksManageSelected
+{
+	if TaskIsInReadOnlyMenu(oTasksManageTask)
+		blnTasksManageReadOnly := true
+	if !InStr("|Done|Abandoned|", "|" . oTasksManageTask.AA.strTaskStatus . "|")
+		blnTasksManageActive := true
+	if (oTasksManageTask.AA.blnTaskPinned)
+		intTasksManageNbPinned++
+}
+blnTasksManageOne := (intTasksManageNbSelected = 1)
+
+GuiControl, % "2:Enable" . blnTasksManageOne, f_btnTasksManageEdit
+GuiControl, % "2:Enable" . blnTasksManageOne, f_btnTasksManageItems
+GuiControl, % "2:Enable" . (blnTasksManageActive and !blnTasksManageReadOnly), f_btnTasksManageDone
+GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageReadOnly
+	and (intTasksManageNbPinned = 0 or intTasksManageNbPinned = intTasksManageNbSelected)), f_btnTasksManagePin
+GuiControl, 2:, f_btnTasksManagePin
+	, % o_L[(intTasksManageNbSelected > 0 and intTasksManageNbPinned = intTasksManageNbSelected) ? "DialogTasksManageButtonUnpin" : "DialogTasksManageButtonPin"]
+GuiControl, % "2:Enable" . (blnTasksManageOne and saTasksManageSelected[1].AA.oSubMenu.ContainerCount() > 0), f_btnTasksManageLaunchAll
+GuiControl, % "2:Enable" . (blnTasksManageOne and saTasksManageSelected[1].AA.oSubMenu.SA.Length() > 0), f_btnTasksManageShowMenu
+GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageReadOnly), f_btnTasksManageRemove
+
+saTasksManageSelected := ""
+intTasksManageNbSelected := ""
+blnTasksManageReadOnly := ""
+blnTasksManageActive := ""
+intTasksManageNbPinned := ""
+blnTasksManageOne := ""
+oTasksManageTask := ""
+intIndex := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageMarkDone:
+TasksManagePin:
+TasksManageRemove:
+; change the selected tasks in menus objects, enable Save and Cancel in the Customize window and reload the list
+;------------------------------------------------------------
+
+Gui, 2:+OwnDialogs
+Gui, 2:Default
+Gui, 2:ListView, f_lvTasksManageList
+strTasksManageLabel := A_ThisLabel ; A_ThisLabel is changed by Gosub below
+saTasksManageSelected := TasksManageGetSelected()
+
+if (strTasksManageLabel = "TasksManageMarkDone")
+{
+	; skip tasks already Done or Abandoned
+	saTasksManageToChange := Object()
+	for intIndex, oTasksManageTask in saTasksManageSelected
+		if !InStr("|Done|Abandoned|", "|" . oTasksManageTask.AA.strTaskStatus . "|")
+			saTasksManageToChange.Push(oTasksManageTask)
+	if !saTasksManageToChange.Length()
+	{
+		Gosub, TasksManageActionCleanup
+		return
+	}
+	MsgBox, 36, %g_strAppNameText%, % (saTasksManageToChange.Length() = 1 ? L(o_L["DialogTaskMarkDonePrompt"], saTasksManageToChange[1].AA.strFavoriteName)
+		: L(o_L["DialogTasksManageMarkDoneMultiplePrompt"], saTasksManageToChange.Length()))
+	IfMsgBox, No
+	{
+		Gosub, TasksManageActionCleanup
+		return
+	}
+	for intIndex, oTasksManageTask in saTasksManageToChange
+		if TasksManageCanChange(oTasksManageTask)
+		{
+			oTasksManageTask.AA.strTaskStatus := "Done"
+			oTasksManageTask.AA.strTaskEndDate := GetTaskEndDate("Done", oTasksManageTask.AA.strTaskEndDate) ; now if no end date yet
+			blnTasksManageChanged := true
+		}
+}
+else if (strTasksManageLabel = "TasksManagePin")
+{
+	if !saTasksManageSelected.Length()
+	{
+		Gosub, TasksManageActionCleanup
+		return
+	}
+	blnTasksManagePin := !(saTasksManageSelected[1].AA.blnTaskPinned) ; button is enabled only if all selected tasks have the same pinned state
+	for intIndex, oTasksManageTask in saTasksManageSelected
+		if TasksManageCanChange(oTasksManageTask)
+		{
+			oTasksManageTask.AA.blnTaskPinned := (blnTasksManagePin ? 1 : 0)
+			blnTasksManageChanged := true
+		}
+	if (blnTasksManagePin and blnTasksManageChanged)
+		g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
+}
+else ; TasksManageRemove
+{
+	if !saTasksManageSelected.Length()
+	{
+		Gosub, TasksManageActionCleanup
+		return
+	}
+	MsgBox, 52, % L(o_L["DialogFavoriteRemoveTitle"], g_strAppNameText)
+		, % (saTasksManageSelected.Length() = 1 ? L(o_L["DialogFavoriteRemoveTaskPrompt"], saTasksManageSelected[1].AA.oSubMenu.AA.strMenuPath)
+		: L(o_L["DialogTasksManageRemoveMultiplePrompt"], saTasksManageSelected.Length()))
+	IfMsgBox, No
+	{
+		Gosub, TasksManageActionCleanup
+		return
+	}
+	for intIndex, oTasksManageTask in saTasksManageSelected
+	{
+		if TasksManageIsInRemovedContainer(oTasksManageTask) ; already removed with a selected parent task
+			or !TasksManageCanChange(oTasksManageTask)
+			continue
+
+		; remove the task's shortcut (as in GuiRemoveFavorite)
+		o_EditedFavorite := oTasksManageTask
+		g_strNewFavoriteShortcut := ""
+		Gosub, UpdateFavoriteObjectSaveShortcut
+		o_EditedFavorite := ""
+
+		; remove the task from its parent menu (find its current position, previous removals may have changed it)
+		oTasksManageParentMenu := oTasksManageTask.AA.oParentMenu
+		for intTasksManagePosition, oTasksManageItem in oTasksManageParentMenu.SA
+			if (&oTasksManageItem = &oTasksManageTask)
+			{
+				oTasksManageParentMenu.SA.RemoveAt(intTasksManagePosition)
+				break
+			}
+
+		; remove the task's menu from the containers index (as in GuiRemoveFavorite, its submenus objects are left unlinked)
+		oTasksManageSubMenu := oTasksManageTask.AA.oSubMenu
+		o_Containers.AA.Delete(oTasksManageSubMenu.AA.strMenuPath)
+		g_aaManageTasksRemovedContainers[&oTasksManageSubMenu] := oTasksManageSubMenu ; keep the object (and its address) for TasksManageAfterClose
+		blnTasksManageChanged := true
+	}
+}
+
+if (blnTasksManageChanged)
+	Gosub, EnableSaveAndCancel
+Gosub, TasksManageListLoad
+
+TasksManageActionCleanup:
+strTasksManageLabel := ""
+saTasksManageSelected := ""
+saTasksManageToChange := ""
+oTasksManageTask := ""
+blnTasksManageChanged := ""
+blnTasksManagePin := ""
+oTasksManageParentMenu := ""
+oTasksManageSubMenu := ""
+oTasksManageItem := ""
+intTasksManagePosition := ""
+intIndex := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageLaunchAll:
+TasksManageShowMenu:
+; launch all items of the selected task, or show the menu of the selected task (a copy of its items in the "Container In Gui" menu,
+; at the position set in Options, Popup menu); the Manage Tasks dialog box stays open
+;------------------------------------------------------------
+
+Gui, 2:Default
+Gui, 2:ListView, f_lvTasksManageList
+saTasksManageSelected := TasksManageGetSelected()
+
+if (saTasksManageSelected.Length() = 1)
+	if (A_ThisLabel = "TasksManageLaunchAll")
+		LaunchAllTaskItems(saTasksManageSelected[1])
+	else if o_Containers.AA.HasKey(o_L["MenuContainerInGui"]) ; by safety
+	{
+		LoadContainerInGuiCopy(saTasksManageSelected[1].AA.oSubMenu, true)
+		Gosub, SetMenuPosition
+		Menu, % o_L["MenuContainerInGui"], Show, %g_intMenuPosX%, %g_intMenuPosY%
+	}
+
+saTasksManageSelected := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageEdit:
+TasksManageItems:
+; close Manage Tasks and open the Customize window with the selected task menu, then edit the task (Edit) or stay in its menu to edit its items (Items)
+;------------------------------------------------------------
+
+strTasksManageLabel := A_ThisLabel ; A_ThisLabel is changed by Gosub below
+Gui, 2:Default
+Gui, 2:ListView, f_lvTasksManageList
+saTasksManageSelected := TasksManageGetSelected()
+if (saTasksManageSelected.Length() <> 1)
+{
+	Gosub, TasksManageActionCleanup
+	return
+}
+oTasksManageTask := saTasksManageSelected[1]
+
+Gosub, 2GuiClose ; also refreshes the Customize window (TasksManageAfterClose)
+
+Gui, 1:Default
+if SearchIsVisible()
+	Gosub, GuiFavoritesListFilterHide
+o_MenuInGui := oTasksManageTask.AA.oSubMenu
+g_intOriginalMenuPosition := 1
+Gosub, LoadFavoritesInGui
+Gosub, UpdatePreviousAndUpPictures
+
+if (strTasksManageLabel = "TasksManageEdit")
+{
+	g_blnEditTaskOptionsTab := true ; open the dialog box on the "Task Options" tab
+	Gosub, GuiEditMenuFromGui ; edit the task item in its parent menu (GuiEditMenuFromGui switches o_MenuInGui to the parent menu and back after save or cancel)
+}
+
+Gosub, TasksManageActionCleanup
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GuiTasksManageClose:
+;------------------------------------------------------------
+
+Gosub, 2GuiClose ; also refreshes the Customize window (TasksManageAfterClose)
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageAfterClose:
+; called by 2GuiClose when closing Manage Tasks: refresh the Customize window list;
+; if the menu displayed in the Customize window was removed with a task, display the parent menu of this task
+;------------------------------------------------------------
+
+if !SearchIsVisible() and IsObject(g_aaManageTasksRemovedContainers)
+{
+	oTasksManageRemovedTop := ""
+	oTasksManageContainer := o_MenuInGui
+	while IsObject(oTasksManageContainer)
+	{
+		if g_aaManageTasksRemovedContainers.HasKey(&oTasksManageContainer)
+			oTasksManageRemovedTop := oTasksManageContainer ; keep the highest removed container
+		oTasksManageContainer := oTasksManageContainer.AA.oParentMenu
+	}
+	if IsObject(oTasksManageRemovedTop)
+	{
+		o_MenuInGui := oTasksManageRemovedTop.AA.oParentMenu
+		g_intOriginalMenuPosition := 1
+	}
+}
+
+Gui, 1:Default
+Gosub, LoadFavoritesInGui ; also reloads the search result if search is visible
+Gosub, UpdatePreviousAndUpPictures
+
+g_saManageTasks := ""
+g_aaManageTasksReadOnlyByFile := ""
+g_aaManageTasksRemovedContainers := ""
+oTasksManageRemovedTop := ""
+oTasksManageContainer := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageResize:
+; called by 2GuiSize: resize the list and keep the buttons centered at the bottom of the window
+;------------------------------------------------------------
+
+GuiControlGet, intTasksManageListPos, 2:Pos, f_lvTasksManageList
+GuiControlGet, intTasksManageFirstButtonPos, 2:Pos, f_btnTasksManageEdit
+GuiControlGet, intTasksManageLastButtonPos, 2:Pos, f_btnTasksManageClose
+
+intTasksManageButtonsY := A_GuiHeight - intTasksManageFirstButtonPosH - 10
+intTasksManageDeltaX := ((A_GuiWidth - (intTasksManageLastButtonPosX + intTasksManageLastButtonPosW - intTasksManageFirstButtonPosX)) // 2) - intTasksManageFirstButtonPosX
+
+GuiControl, 2:Move, f_lvTasksManageList
+	, % "w" . (A_GuiWidth - (2 * intTasksManageListPosX)) . " h" . (intTasksManageButtonsY - 15 - intTasksManageListPosY)
+Loop, Parse, g_strManageTasksButtons, |
+{
+	GuiControlGet, intTasksManageButtonPos, 2:Pos, %A_LoopField%
+	GuiControl, 2:MoveDraw, %A_LoopField%, % "x" . (intTasksManageButtonPosX + intTasksManageDeltaX) . " y" . intTasksManageButtonsY
+}
+
+intTasksManageButtonsY := ""
+intTasksManageDeltaX := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageGetSelected()
+; return the tasks selected in the Manage Tasks list (the default ListView must be the Manage Tasks list)
+;------------------------------------------------------------
+{
+	saSelected := Object()
+	intRow := 0
+	while (intRow := LV_GetNext(intRow))
+	{
+		LV_GetText(intIndex, intRow, 13) ; Index (hidden) column
+		if IsObject(g_saManageTasks[intIndex + 0])
+			saSelected.Push(g_saManageTasks[intIndex + 0])
+	}
+	return saSelected
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskItemsCount(oTask)
+; return the number of items in a task menu, excluding separators, column breaks and text separators
+;------------------------------------------------------------
+{
+	intCount := 0
+	for intKey, oItem in oTask.AA.oSubMenu.SA
+		if !InStrFavoriteType("X|K|B|Text", oItem.AA.strFavoriteType)
+			intCount++
+	return intCount
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskIsInReadOnlyMenu(oTask)
+; return true if the task is in a read-only shared menu (read-only status of external settings files cached while Manage Tasks is open)
+;------------------------------------------------------------
+{
+	oContainer := oTask.AA.oParentMenu
+	while IsObject(oContainer)
+	{
+		if (oContainer.AA.strMenuType = "External")
+		{
+			strFile := oContainer.AA.strMenuExternalSettingsPath
+			if !g_aaManageTasksReadOnlyByFile.HasKey(strFile)
+				g_aaManageTasksReadOnlyByFile[strFile] := ExternalMenuIsReadOnly(strFile)
+			if (g_aaManageTasksReadOnlyByFile[strFile])
+				return true
+		}
+		oContainer := oContainer.AA.oParentMenu
+	}
+	return false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageCanChange(oTask)
+; return true if the task can be changed; if it is in a shared menu, reserve this menu and flag it to be saved (as when changing a favorite in the Customize window)
+;------------------------------------------------------------
+{
+	if oTask.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
+	{
+		if !oExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
+			return false
+		oExternalMenu.AA.blnNeedSave := true
+	}
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageIsInRemovedContainer(oTask)
+; return true if the task is in the menu of a task removed in Manage Tasks (or in a submenu of this menu)
+;------------------------------------------------------------
+{
+	oContainer := oTask.AA.oParentMenu
+	while IsObject(oContainer)
+	{
+		if g_aaManageTasksRemovedContainers.HasKey(&oContainer)
+			return true
+		oContainer := oContainer.AA.oParentMenu
+	}
+	return false
+}
+;------------------------------------------------------------
+
+
+;============================================================
 GuiIconsManage:
 GuiIconsManageFromQAPFeature:
 ;------------------------------------------------------------
@@ -22340,6 +23048,8 @@ else if WindowIsToMenuDialogBox(strThisTitle)
 	GuiControl, 2:Move, f_drpParentMenu, % "w" . A_GuiWidth - 20
 	GuiControl, 2:Move, f_drpParentMenuItems, % "w" . A_GuiWidth - 30
 }
+else if (g_blnManageTasksOpen) and (A_EventInfo <> 1) ; Manage Tasks dialog box, not minimized
+	Gosub, TasksManageResize
 strThisTitle := ""
 
 if (g_intLnkSendLink) ; resizing GuiDonate
@@ -22354,6 +23064,9 @@ return
 2GuiClose:
 2GuiEscape:
 ;------------------------------------------------------------
+
+blnManageTasksClosing := g_blnManageTasksOpen
+g_blnManageTasksOpen := false
 
 WinGetTitle, strThisTitle, ahk_id %g_strGui2Hwnd%
 
@@ -22396,7 +23109,11 @@ Gui, 2:Destroy
 if (WinExist("A") <> g_strGui1Hwnd)
 	WinActivate, ahk_id %g_strGui1Hwnd%
 
+if (blnManageTasksClosing)
+	Gosub, TasksManageAfterClose
+
 strThisTitle := ""
+blnManageTasksClosing := ""
 blnIsAddEditCopyFavorite := ""
 blnIsToMenuDialogBox := ""
 intMinMax := ""
@@ -22660,6 +23377,12 @@ return
 AlternativeHotkeyMouse:
 AlternativeHotkeyKeyboard:
 ;------------------------------------------------------------
+
+if (g_blnManageTasksOpen) ; Alternative menu features would conflict with the Manage Tasks dialog box and its pending changes
+{
+	Oops(0, o_L["DialogTasksManageOpen"])
+	return
+}
 
 g_blnAlternativeMenu := true
 g_strHotkeyTypeDetected := "Alternative"
@@ -23392,6 +24115,13 @@ if (g_blnShowChangeFolderInDialogAlert and InStrFavoriteType("Folder|Special", o
 
 ; process Alternative menu keyboard modifiers
 gosub, ProcessAlternativeMenuModifier ; can change g_strHotkeyTypeDetected and g_blnAlternativeMenu
+
+if (g_blnAlternativeMenu and g_blnManageTasksOpen) ; Alternative menu features would conflict with the Manage Tasks dialog box and its pending changes
+{
+	Oops(0, o_L["DialogTasksManageOpen"])
+	gosub, OpenFavoriteCleanup
+	return
+}
 
 ; always navigate
 if (o_Settings.FileManagers.blnAlwaysNavigate.IniValue and !(g_blnAlternativeMenu)
@@ -33266,6 +33996,9 @@ class QAPfeatures
 		this.AddQAPFeatureObject("Settings",				o_L["MenuSettings"],						"", "GuiShowFromQAPFeature",				"3-QAPMenuEditing~7-QAPManagement"
 			, o_L["MenuSettingsDescription"], 0, "iconSettings", "+^c"
 			, "what-should-i-know-about-quick-access-popup-before-starting")
+		this.AddQAPFeatureObject("Tasks",					o_L["DialogTasksManage"],					"", "GuiTasksManageFromQAPFeature",			"3-QAPMenuEditing"
+			, o_L["DialogTasksManageDescription"], 0, "iconTask", ""
+			, "what-are-tasks")
 		this.AddQAPFeatureObject("GetWinInfo",				o_L["MenuGetWinInfo"] . g_strEllipse,		"", "GetWinInfo",							"6-Utility"
 			, o_L["MenuGetWinInfoDescription"], 0, "iconAbout", ""
 			, "can-i-block-the-qap-menu-hotkeys-if-they-interfere-with-one-of-my-other-apps")
@@ -35697,10 +36430,11 @@ class Container
 	;------------------------------------------------------------
 
 	;------------------------------------------------------------
-	FormatTaskDateTime(strDateTime)
+	FormatTaskDateTime(strDateTime, blnForList := false)
+	; blnForList (Manage Tasks): ignore the options to add date and time to menu (keep their formats), add time only if not 000000 (no time)
 	;------------------------------------------------------------
 	{
-		if !StrLen(strDateTime) or !(o_Settings.Menu.blnTasksAddDate.IniValue) ; time requires date (as in Options)
+		if !StrLen(strDateTime) or !(blnForList or o_Settings.Menu.blnTasksAddDate.IniValue) ; time requires date (as in Options)
 			return ""
 
 		; date format: ShortDate or LongDate (locale formats) or a custom FormatTime format, ShortDate if empty or 0 (older versions)
@@ -35711,7 +36445,7 @@ class Container
 
 		; time format: Time (locale short time) or a custom FormatTime format, Time if empty, 0 (older versions) or Default
 		; time 000000 ("no time" for tasks) is displayed as 00:00 (or according to the custom format)
-		if (o_Settings.Menu.blnTasksAddTime.IniValue)
+		if (blnForList ? (SubStr(strDateTime, 9, 6) <> "000000") : o_Settings.Menu.blnTasksAddTime.IniValue)
 		{
 			strTaskTimeFormat := o_Settings.Menu.strTasksTimeFormat.IniValue
 			if !StrLen(strTaskTimeFormat) or (strTaskTimeFormat = "0") or (strTaskTimeFormat = "Default")
@@ -36099,6 +36833,22 @@ class Container
 			
 			if InStrFavoriteType("Menu|External|Task", oItem.AA.strFavoriteType)
 				oItem.AA.oSubMenu.LoadMenuHotkeysToManageList(intShortcutOrHotstrings, blnSeeAllFavorites, blnSeeShortHotkeyNames) ; RECURSIVE
+		}
+	}
+	;---------------------------------------------------------
+
+	;---------------------------------------------------------
+	CollectTasks(saTasks)
+	; add to saTasks the tasks of this container and of its submenus, in the menus order (for Manage Tasks)
+	;---------------------------------------------------------
+	{
+		for intKey, oItem in this.SA
+		{
+			if (oItem.AA.strFavoriteType = "Task")
+				saTasks.Push(oItem)
+
+			if InStrFavoriteType("Menu|External|Task", oItem.AA.strFavoriteType) and IsObject(oItem.AA.oSubMenu)
+				oItem.AA.oSubMenu.CollectTasks(saTasks) ; RECURSIVE
 		}
 	}
 	;---------------------------------------------------------
