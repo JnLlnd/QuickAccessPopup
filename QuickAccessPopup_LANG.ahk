@@ -455,6 +455,7 @@ this["DialogTaskDueBeforeStart"] := "The task due date cannot be before its star
 this["DialogTaskDueDate"] := "Due date:"
 this["DialogTaskEndDate"] := "End date:"
 this["DialogTaskEndDateNone"] := "(set when the task is Done or Abandoned)"
+this["DialogTaskMarkDonePrompt"] := "Mark the task ""~1~"" as done?"
 this["DialogTaskMarkDoneReadOnly"] := "The task ""~1~"" is in a read-only shared menu and cannot be marked as done."
 this["DialogTaskStartDate"] := "Start date:"
 this["DialogTaskStatus"] := "Status:"
