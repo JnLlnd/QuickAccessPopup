@@ -34,6 +34,7 @@ HISTORY
 Version BETA: 12.4.9.2 (2026-12-##)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
+- new command "Pin to Main menu" in the task menu (and option in the "Task Options" tab) to display the task at the top of the Main menu, followed by a separator; use "Unpin from Main menu" to remove it (pinned tasks are displayed in the order of the menus, with the 📌 prefix, and are not displayed if they are hidden in their own menu)
 
 Version BETA: 12.4.9.1 (2026-12-06)
  
@@ -6047,6 +6048,9 @@ global g_strMenuPathSeparator := ">" ; spaces before/after are added only when s
 global g_strMenuPathSeparatorWithSpaces := " " . g_strMenuPathSeparator . " "
 global g_strGroupInMenuSuffix := "-GroupInMenu" ; suffix added to the menu path of the submenu copy of a group displayed in a submenu (see PrepareGroupInMenu)
 global g_intGroupInMenuHeaderItems := 2 ; number of items inserted at top of the group submenu copy ("Launch all items" and separator)
+global g_intPinnedTasksHeaderItems := 0 ; number of items inserted at top of the Main menu (pinned tasks and separator), set in AddPinnedTasks
+global g_blnHasPinnedTasks := false ; true if at least one task was pinned when loading favorites, avoid scanning menus if no task is pinned
+global g_strPinnedTaskPrefix := "📌 " ; prefix of pinned tasks names at top of Main menu (also keeps them unique from items in Main menu)
 global g_strGuiMenuSeparator := "----------------" ;  single-line displayed as line separators, allowed in item names
 global g_strGuiMenuSeparatorShort := "---" ;  short single-line displayed as line separators, allowed in item names
 global g_strGuiDoubleLine := "===" ;  double-line displayed in column break and end of menu indicators, allowed in item names
@@ -15409,6 +15413,10 @@ GuiControl, 2:Text, f_strTaskCategory, % o_EditedFavorite.AA.strTaskCategory ; s
 Gui, 2:Add, Checkbox, % "x20 y+20 w500 vf_blnTaskLaunchAll " . (o_EditedFavorite.AA.blnTaskLaunchAll ? "checked" : "")
 	, % L(o_L["DialogTaskLaunchAll"], o_L["MenuLaunchAllItems"])
 
+; pin the task at the top of the Main menu
+Gui, 2:Add, Checkbox, % "x20 y+10 w500 vf_blnTaskPinned " . (o_EditedFavorite.AA.blnTaskPinned ? "checked" : "")
+	, % o_L["DialogTaskPinned"]
+
 strTaskStartDateTemp := ""
 strTaskDueDateTemp := ""
 strTaskStatusTemp := ""
@@ -15545,8 +15553,12 @@ return
 
 ;------------------------------------------------------------
 TaskMenuMarkDone:
+TaskMenuPin:
 ; "Mark as done" item at the bottom of a task menu: set the task status to Done with its end date, save favorites, reload and rebuild menus
+; "Pin to Main menu" or "Unpin from Main menu" item at the bottom of a task menu: toggle the task pinned at the top of the Main menu, save, reload and rebuild menus
 ;------------------------------------------------------------
+
+strTaskMenuLabelTemp := A_ThisLabel ; A_ThisLabel is changed by Gosub below
 
 if GeneratedMenuItemAlternativeRefused()
 	return
@@ -15570,7 +15582,7 @@ while IsObject(oTaskParentMenu)
 {
 	if (oTaskParentMenu.AA.strMenuType = "External") and ExternalMenuIsReadOnly(oTaskParentMenu.AA.strMenuExternalSettingsPath)
 	{
-		Oops(0, o_L["DialogTaskMarkDoneReadOnly"], oTaskItem.AA.strFavoriteName)
+		Oops(0, o_L[strTaskMenuLabelTemp = "TaskMenuPin" ? "DialogTaskReadOnly" : "DialogTaskMarkDoneReadOnly"], oTaskItem.AA.strFavoriteName)
 		oTaskItem := ""
 		oTaskParentMenu := ""
 		return
@@ -15578,16 +15590,25 @@ while IsObject(oTaskParentMenu)
 	oTaskParentMenu := oTaskParentMenu.AA.oParentMenu
 }
 
-; ask confirmation before marking the task as done
-MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTaskMarkDonePrompt"], oTaskItem.AA.strFavoriteName)
-IfMsgBox, No
+if (strTaskMenuLabelTemp = "TaskMenuPin")
 {
-	oTaskItem := ""
-	return
+	oTaskItem.AA.blnTaskPinned := !(oTaskItem.AA.blnTaskPinned)
+	if (oTaskItem.AA.blnTaskPinned)
+		g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
 }
+else ; TaskMenuMarkDone
+{
+	; ask confirmation before marking the task as done
+	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTaskMarkDonePrompt"], oTaskItem.AA.strFavoriteName)
+	IfMsgBox, No
+	{
+		oTaskItem := ""
+		return
+	}
 
-oTaskItem.AA.strTaskStatus := "Done"
-oTaskItem.AA.strTaskEndDate := GetTaskEndDate("Done", oTaskItem.AA.strTaskEndDate) ; now if no end date yet
+	oTaskItem.AA.strTaskStatus := "Done"
+	oTaskItem.AA.strTaskEndDate := GetTaskEndDate("Done", oTaskItem.AA.strTaskEndDate) ; now if no end date yet
+}
 
 ; save all favorites to ini file, reload favorites objects and rebuild menus (as for Express save)
 strTaskMenuInGuiTemp := o_MenuInGui.AA.strMenuPath
@@ -15610,6 +15631,7 @@ oTaskItem := ""
 oTaskParentMenu := ""
 strTaskMenuInGuiTemp := ""
 intTaskGuiStyleTemp := ""
+strTaskMenuLabelTemp := ""
 
 return
 ;------------------------------------------------------------
@@ -19045,6 +19067,9 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" and ";" refused in GuiAddFavoriteSaveValidate
 			o_EditedFavorite.AA.strTaskEndDate := g_strNewTaskEndDate ; set or cleared by TaskStatusChanged
 			o_EditedFavorite.AA.blnTaskLaunchAll := f_blnTaskLaunchAll
+			o_EditedFavorite.AA.blnTaskPinned := f_blnTaskPinned
+			if (f_blnTaskPinned)
+				g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
 		}
 	}
 	else ; not a container
@@ -23703,7 +23728,8 @@ GetSpecialFolderLocation(ByRef strHotkeyTypeDetected, ByRef strTargetName, aaIte
 GetFavoriteObjectFromMenuPosition(ByRef intMenuItemPos)
 ;------------------------------------------------------------
 {
-	intMenuItemPos := A_ThisMenuItemPos + o_Containers.AA[A_ThisMenu].GetNumberOfHiddenItemsBeforeThisItem(A_ThisMenuItemPos)
+	intMenuItemPos := A_ThisMenuItemPos - GetMenuHeaderItems(A_ThisMenu) ; minus pinned tasks and separator at top of Main menu
+	intMenuItemPos += o_Containers.AA[A_ThisMenu].GetNumberOfHiddenItemsBeforeThisItem(intMenuItemPos)
 	o_Containers.AA[A_ThisMenu].SA[intMenuItemPos].AA.intCurrentMenuPosition := intMenuItemPos ; used only when deleting favorite from alternative menu feature
 	
 	return o_Containers.AA[A_ThisMenu].SA[intMenuItemPos]
@@ -28657,6 +28683,31 @@ InStrFavoriteType(strTypes, strThisType)
 ;------------------------------------------------------------
 {
 	return InStr("|" . strTypes . "|", "|" . strThisType . "|")
+}
+;------------------------------------------------------------
+
+;------------------------------------------------------------
+GetTaskStatusIcon(strStatus)
+; return the icon code of a task according to its status
+;------------------------------------------------------------
+{
+	return (strStatus = "Upcoming" ? "iconTaskStatusUpcoming"
+		: (strStatus = "InProgress" ? "iconTaskStatusInprogress"
+		: (strStatus = "Done" ? "iconTaskStatusDone"
+		: (strStatus = "Overdue" ? "iconTaskStatusOverdue"
+		: (strStatus = "Abandoned" ? "iconTaskStatusAbandoned"
+		: "iconUnknown")))))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetMenuHeaderItems(strMenuPath)
+; number of items inserted by QAP at the top of a menu before its favorites (pinned tasks and their separator in the Main menu)
+; to subtract from A_ThisMenuItemPos before getting the favorite at this position
+;------------------------------------------------------------
+{
+	return (strMenuPath = o_L["MainMenuName"] ? g_intPinnedTasksHeaderItems : 0)
 }
 ;------------------------------------------------------------
 
@@ -34889,6 +34940,10 @@ class Container
 		blnLastAddedIsSeparator := false ; true if the last item added to the menu is a separator
 		blnHiddenTaskSkipped := false ; true if a completed task was skipped since the last item added to the menu
 
+		if (this.AA.strMenuPath = o_L["MainMenuName"])
+			; pinned tasks (if any) at the top of the Main menu, followed by a separator (numeric shortcuts start with pinned tasks)
+			blnLastAddedIsSeparator := this.AddPinnedTasks(blnMenuShortcutAlreadyInserted)
+
 		Loop, % this.SA.MaxIndex()
 		{
 			aaThisFavorite := this.SA[A_Index].AA
@@ -35002,12 +35057,7 @@ class Container
 				intMenuItemStatus := (aaThisFavorite.oSubMenu.ContainerCount() > 0
 					and (aaThisFavorite.oSubMenu.AA.strMenuType <> "External" or aaThisFavorite.oSubMenu.AA.blnMenuExternalLoaded)) ; 0 disabled, 1 enabled, 2 default
 				if (aaThisFavorite.strFavoriteType = "Task")
-					strMenuItemIcon := (aaThisFavorite.strTaskStatus = "Upcoming" ? "iconTaskStatusUpcoming"
-						: (aaThisFavorite.strTaskStatus = "InProgress" ? "iconTaskStatusInprogress"
-						: (aaThisFavorite.strTaskStatus = "Done" ? "iconTaskStatusDone"
-						: (aaThisFavorite.strTaskStatus = "Overdue" ? "iconTaskStatusOverdue"
-						: (aaThisFavorite.strTaskStatus = "Abandoned" ? "iconTaskStatusAbandoned"
-						: "iconUnknown")))))
+					strMenuItemIcon := GetTaskStatusIcon(aaThisFavorite.strTaskStatus)
 				else
 					strMenuItemIcon := aaThisFavorite.strFavoriteIconResource
 			}
@@ -35411,9 +35461,11 @@ class Container
 			oTaskItem := this.GetContainerItem()
 			if IsObject(oTaskItem) and (oTaskItem.AA.blnTaskLaunchAll) ; option in the Task Options tab
 				this.AddMenuIcon(o_L["MenuLaunchAllItems"], "TaskMenuLaunchAll", "iconGroup", (this.ContainerCount() > 0)) ; disabled if task is empty
-			oTaskItem := ""
 			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
+			this.AddMenuIcon((IsObject(oTaskItem) and oTaskItem.AA.blnTaskPinned ? o_L["MenuTaskMenuUnpin"] : o_L["MenuTaskMenuPin"])
+				, "TaskMenuPin", "iconTask")
+			oTaskItem := ""
 		}
 		else if IsGroupInMenuCopyPath(this.AA.strMenuPath) ; copy of a group displayed in a submenu (see PrepareGroupInMenu)
 			this.AddMenuIcon(o_L["DialogOpenThisGroup"], "CustomizeThisMenuFromGeneratedItem", "iconEditFavorite")
@@ -35516,6 +35568,77 @@ class Container
 		}
 		else ; return unchanged
 			return strMenuName
+	}
+	;------------------------------------------------------------
+
+	;------------------------------------------------------------
+	AddPinnedTasks(blnMenuShortcutAlreadyInserted)
+	; add pinned tasks at the top of the Main menu (this), in the order of the menus tree, followed by a separator
+	; the pinned item attaches the task's own submenu (same menu as in its parent menu, so task menu commands work unchanged)
+	; set g_intPinnedTasksHeaderItems (see GetMenuHeaderItems) and return true if a separator was added
+	;------------------------------------------------------------
+	{
+		g_intPinnedTasksHeaderItems := 0
+		if !(g_blnHasPinnedTasks) ; do not scan menus if no task is pinned
+			return false
+
+		saPinnedTasks := Object()
+		this.CollectPinnedTasks(saPinnedTasks)
+		g_blnHasPinnedTasks := (saPinnedTasks.Length() > 0) ; avoid scanning menus next time if no more pinned task
+
+		aaPinnedLabels := Object() ; to keep labels unique
+		for intKey, oTask in saPinnedTasks
+		{
+			aaTask := oTask.AA
+			strMenuItemLabel := g_strPinnedTaskPrefix . aaTask.strFavoriteName
+			if !(blnMenuShortcutAlreadyInserted)
+				strMenuItemLabel := this.MenuNameWithNumericShortcut(strMenuItemLabel, true) ; true for blnUseAmpersandPlaceholder
+			strMenuItemLabel := this.TaskNameWithDates(strMenuItemLabel, aaTask)
+			if StrLen(aaTask.strFavoriteShortcut) or StrLen(aaTask.strFavoriteHotstring)
+				strMenuItemLabel .= MenuNameReminder(aaTask.strFavoriteShortcut, GetHotstringTrigger(aaTask.strFavoriteHotstring))
+			while aaPinnedLabels.HasKey(strMenuItemLabel)
+				strMenuItemLabel := AddUniqueSuffix(strMenuItemLabel)
+			aaPinnedLabels[strMenuItemLabel] := ""
+
+			; make sure the task submenu exists before attaching it, it is rebuilt (DeleteAll) when the task is reached in the menus tree
+			Menu, % aaTask.oSubMenu.AA.strMenuPath, Add
+			this.AddMenuIcon(strMenuItemLabel, ":" . aaTask.oSubMenu.AA.strMenuPath, GetTaskStatusIcon(aaTask.strTaskStatus)
+				, (aaTask.oSubMenu.ContainerCount() > 0)) ; disabled if task is empty
+			g_intPinnedTasksHeaderItems++
+		}
+
+		if !(g_intPinnedTasksHeaderItems)
+			return false
+
+		Menu, % this.AA.strMenuPath, Add ; separator after pinned tasks
+		g_intPinnedTasksHeaderItems++ ; include the separator
+		return true
+	}
+	;------------------------------------------------------------
+
+	;------------------------------------------------------------
+	CollectPinnedTasks(saPinnedTasks)
+	; add to saPinnedTasks the pinned tasks of this menu and its submenus (recursive) that will be displayed when building the menus
+	; same display rules as BuildMenu (GetMenuItemDisplay): skip disabled items, hidden completed tasks and adaptive conditions not met
+	;------------------------------------------------------------
+	{
+		blnLastAddedIsSeparator := false
+		blnHiddenTaskSkipped := false
+
+		for intKey, oItem in this.SA
+		{
+			if (oItem.AA.strFavoriteType = "Task" and oItem.AA.intFavoriteDisabled <> 1) ; as in BuildMenu, update status before checking if completed task is hidden
+				oItem.AA.strTaskStatus := UpdateTaskStatus(oItem.AA.strTaskStatus, oItem.AA.strTaskStartDate, oItem.AA.strTaskDueDate)
+
+			if (this.GetMenuItemDisplay(oItem, blnLastAddedIsSeparator, blnHiddenTaskSkipped) = "Skip") ; submenus of skipped items are not built
+				continue
+
+			if (oItem.AA.strFavoriteType = "Task" and oItem.AA.blnTaskPinned)
+				saPinnedTasks.Push(oItem)
+
+			if InStrFavoriteType("Menu|External|Task", oItem.AA.strFavoriteType) and IsObject(oItem.AA.oSubMenu)
+				oItem.AA.oSubMenu.CollectPinnedTasks(saPinnedTasks) ; RECURSIVE
+		}
 	}
 	;------------------------------------------------------------
 
@@ -35871,11 +35994,11 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
-			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all
+			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned
 			; "|" and ";" are refused in category, other values never contain them
 			strIniLine .= (oItem.AA.strFavoriteType = "Task"
 				? oItem.AA.strTaskStartDate . ";" . oItem.AA.strTaskDueDate . ";" . oItem.AA.strTaskStatus
-					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll
+					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll . ";" . oItem.AA.blnTaskPinned
 				: "") . "|" ; 39
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
@@ -36118,7 +36241,8 @@ class Container
 	;---------------------------------------------------------
 	{
 		intHiddenItems := 0
-		blnLastAddedIsSeparator := false
+		; as in BuildMenu, in the Main menu the separator after pinned tasks (if any) is the last added item
+		blnLastAddedIsSeparator := (GetMenuHeaderItems(this.AA.strMenuPath) > 0)
 		blnHiddenTaskSkipped := false
 
 		Loop
@@ -36561,7 +36685,7 @@ class Container
 			this.InsertItemValue("strAdaptiveMenuConditions", UnEscapePipes(saFavorite[38])) ; string, list of conditions for an adaptive menu
 			if (saFavorite[1] = "Task")
 			{
-				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all
+				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned
 				; dates in AHK format YYYYMMDDHH24MISS; "|" and ";" are refused in category when editing
 				saTaskProperties := StrSplit(saFavorite[39], ";")
 				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
@@ -36571,6 +36695,9 @@ class Container
 				this.InsertItemValue("strTaskCategory", saTaskProperties[4])
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
 				this.InsertItemValue("blnTaskLaunchAll", saTaskProperties[6]) ; boolean, add "Launch all items" to the task menu
+				this.InsertItemValue("blnTaskPinned", saTaskProperties[7]) ; boolean, task pinned at the top of the Main menu
+				if (this.AA.blnTaskPinned)
+					g_blnHasPinnedTasks := true
 			}
 			this.InsertItemValue("strFavoriteNotes", DecodeSnippet(UnEscapePipes(saFavorite[40]))) ; string, multi-line notes (end-of-lines, tabs and backticks encoded as in snippets)
 			
@@ -37050,7 +37177,10 @@ class Container
 				if InStr(this.aaTemp.strOpenFavoriteLabel, "FromQuickLaunch") ; we already have menu position for Quick Launch
 					g_intOriginalMenuPosition := this.AA.intSearchItemPositionInOriginalMenu
 				else
-					g_intOriginalMenuPosition := A_ThisMenuItemPos + this.AA.oParentMenu.GetNumberOfHiddenItemsBeforeThisItem(A_ThisMenuItemPos)
+				{
+					g_intOriginalMenuPosition := A_ThisMenuItemPos - GetMenuHeaderItems(A_ThisMenu) ; minus pinned tasks and separator at top of Main menu
+					g_intOriginalMenuPosition += this.AA.oParentMenu.GetNumberOfHiddenItemsBeforeThisItem(g_intOriginalMenuPosition)
+				}
 				g_blnOriginalMenuPositionKeep := true ; avoid overwriting the position in GuiEditFavorite / GuiFavoriteInit
 				oOriginalGroup := this.GetOriginalGroupIfInGroupMenuCopy()
 				if IsObject(oOriginalGroup) ; item in the submenu copy of a group, edit the item in the original group
