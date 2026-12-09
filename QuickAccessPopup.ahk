@@ -35,7 +35,7 @@ Version BETA: 12.4.9.2 (2026-12-##)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
 - new command "Pin to Main menu" in the task menu (and option in the "Task Options" tab) to display the task at the top of the Main menu, followed by a separator; use "Unpin from Main menu" to remove it (pinned tasks are displayed in the order of the menus, with the 📌 prefix, and are not displayed if they are hidden in their own menu)
-- new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it by clicking the column headers
+- new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it with the "Sort by" dropdown list (due, start or end date, status, name, category or menu order; select the same choice again to reverse the order; tasks without date are at the end)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
 
@@ -6060,9 +6060,9 @@ global g_blnManageTasksOpen := false ; true while the Manage Tasks dialog box is
 global g_saManageTasks ; tasks collected in Manage Tasks, the hidden last column of the list is the index in this array
 global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external settings files while Manage Tasks is open
 global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
-global g_intManageTasksSortColumn ; column sorted in Manage Tasks list (visible column number)
-global g_blnManageTasksSortDesc ; true if Manage Tasks list is sorted in descending order
-global g_strManageTasksButtons := "f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageRemove|f_btnTasksManageClose"
+global g_intManageTasksSortBy := 1 ; current "Sort by" choice in Manage Tasks (see TaskSortKey)
+global g_blnManageTasksSortDesc := false ; true if Manage Tasks is sorted in descending order (selecting the same "Sort by" choice again toggles the order)
+global g_strManageTasksButtons :="f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageRemove|f_btnTasksManageClose"
 global g_strGuiMenuSeparator := "----------------" ;  single-line displayed as line separators, allowed in item names
 global g_strGuiMenuSeparatorShort := "---" ;  short single-line displayed as line separators, allowed in item names
 global g_strGuiDoubleLine := "===" ;  double-line displayed in column break and end of menu indicators, allowed in item names
@@ -20805,7 +20805,7 @@ g_intOriginalMenuPosition := (LV_GetCount() ? (LV_GetNext() ? LV_GetNext() : 0xF
 g_saManageTasks := Object()
 g_aaManageTasksReadOnlyByFile := Object()
 g_aaManageTasksRemovedContainers := Object()
-g_intManageTasksSortColumn := 5 ; sort by due date
+g_intManageTasksSortBy := 1
 g_blnManageTasksSortDesc := false
 
 strGuiTitle := L(o_L["DialogTasksManageTitle"], g_strAppNameText, g_strAppVersion)
@@ -20821,7 +20821,7 @@ Gui, 2:Font
 Gui, 2:Add, Link, x+5 yp, % "(<a href=""" . AddUtm2Url("https://www.quickaccesspopup.com/what-are-tasks/", A_ThisLabel, "Help") . """>" . o_L["GuiHelp"] . "</a>)"
 Gui, 2:Add, Text, x10 y+10 w%intWidth%, % o_L["DialogTasksManageIntro"]
 
-; filters: status (Active, each status or All), category (All, none or each category) and search in task name
+; filters: status (Active, each status or All), category (All, none or each category) and search in task name, then sort order
 strTasksManageStatusList := o_L["DialogTasksManageFilterActive"] . "||"
 for intIndex, strStatus in StrSplit(g_strTaskStatusCodes, "|")
 	strTasksManageStatusList .= GetTaskStatusLabel(strStatus) . "|"
@@ -20829,28 +20829,31 @@ strTasksManageStatusList .= o_L["DialogTasksManageFilterAll"]
 strTasksManageCategories := GetTaskCategoriesList()
 
 Gui, 2:Add, Text, x10 y+15, % o_L["DialogTaskStatus"]
-Gui, 2:Add, DropDownList, x+5 yp-4 w150 vf_drpTasksManageStatus gTasksManageFiltersChanged AltSubmit, %strTasksManageStatusList%
-Gui, 2:Add, Text, x+20 yp+4, % o_L["DialogTaskCategory"]
-Gui, 2:Add, DropDownList, x+5 yp-4 w200 vf_drpTasksManageCategory gTasksManageFiltersChanged
+Gui, 2:Add, DropDownList, x+5 yp-4 w120 vf_drpTasksManageStatus gTasksManageFiltersChanged AltSubmit, %strTasksManageStatusList%
+Gui, 2:Add, Text, x+15 yp+4, % o_L["DialogTaskCategory"]
+Gui, 2:Add, DropDownList, x+5 yp-4 w140 vf_drpTasksManageCategory gTasksManageFiltersChanged
 	, % o_L["DialogTasksManageFilterAll"] . "||" . o_L["DialogTasksManageFilterNoCategory"] . (StrLen(strTasksManageCategories) ? "|" . strTasksManageCategories : "")
-Gui, 2:Add, Text, x+20 yp+4, % o_L["DialogTasksManageSearch"]
-Gui, 2:Add, Edit, x+5 yp-4 w200 vf_strTasksManageSearch gTasksManageFiltersChanged
+Gui, 2:Add, Text, x+15 yp+4, % o_L["DialogTasksManageSearch"]
+Gui, 2:Add, Edit, x+5 yp-4 w130 vf_strTasksManageSearch gTasksManageFiltersChanged
+Gui, 2:Add, Text, x+15 yp+4, % o_L["DialogTasksManageSortBy"]
+; sort order (see TaskSortKey): 1 Due date (default), 2 Start date, 3 End date, 4 Status, 5 Task name, 6 Category, 7 Menu order
+Gui, 2:Add, DropDownList, x+5 yp-4 w120 vf_drpTasksManageSortBy gTasksManageFiltersChanged AltSubmit
+	, % TasksManageSortByList(g_intManageTasksSortBy, g_blnManageTasksSortDesc)
 
-; Status|Task Name|Category|Start|Due|End|Menu|Pinned|Items|Start ISO (hidden)|Due ISO (hidden)|End ISO (hidden)|Index (hidden)
+; Status|Task Name|Category|Start|Due|End|Menu|Pinned|Items|Index (hidden)
 saTasksManageHeader := StrSplit(o_L["DialogTasksManageListHeader"], "|")
 saTasksManageHeader.InsertAt(8, Trim(g_strPinnedTaskPrefix))
 strTasksManageHeader := ""
 for intIndex, strHeader in saTasksManageHeader
 	strTasksManageHeader .= strHeader . "|"
-strTasksManageHeader .= "Start (hidden)|Due (hidden)|End (hidden)|Index (hidden)"
+strTasksManageHeader .= "Index (hidden)"
 
-; NoSort: sorting is done in TasksManageListEvents (dates are sorted on hidden ISO columns)
+; NoSortHdr: the list is sorted in TasksManageListLoad according to the "Sort by" dropdown list (on dates values, not on displayed dates)
 Gui, 2:Add, ListView
-	, % "vf_lvTasksManageList HwndstrTasksManageListHwnd Count64 AltSubmit NoSort gTasksManageListEvents x10 y+10 w" . intWidth . " h340 "
+	, % "vf_lvTasksManageList HwndstrTasksManageListHwnd Count64 AltSubmit NoSortHdr gTasksManageListEvents x10 y+10 w" . intWidth . " h340 "
 	. (g_blnUseColors ? "c" . g_strGuiListviewTextColor . " Background" . g_strGuiListviewBackgroundColor : "")
 	, %strTasksManageHeader%
 Gui, 2:ListView, f_lvTasksManageList
-LV_ModifyCol(9, "Integer")
 
 ; status icons, in the order of g_strTaskStatusCodes (the image list is destroyed with the ListView)
 intTasksManageImageList := IL_Create(5)
@@ -20927,6 +20930,14 @@ GuiControlGet, intTasksManageStatusFilter, 2:, f_drpTasksManageStatus ; 1 Active
 GuiControlGet, strTasksManageCategoryFilter, 2:, f_drpTasksManageCategory
 GuiControlGet, strTasksManageSearchFilter, 2:, f_strTasksManageSearch
 strTasksManageSearchFilter := Trim(strTasksManageSearchFilter)
+GuiControlGet, intTasksManageSortBy, 2:, f_drpTasksManageSortBy
+if (A_GuiControl = "f_drpTasksManageSortBy")
+{
+	; selecting the same choice again toggles the sort order, a new choice sorts in ascending order
+	g_blnManageTasksSortDesc := (intTasksManageSortBy = g_intManageTasksSortBy ? !g_blnManageTasksSortDesc : false)
+	g_intManageTasksSortBy := intTasksManageSortBy
+	GuiControl, 2:, f_drpTasksManageSortBy, % "|" . TasksManageSortByList(g_intManageTasksSortBy, g_blnManageTasksSortDesc) ; show the sort order arrow
+}
 saTasksManageStatusCodes := StrSplit(g_strTaskStatusCodes, "|")
 
 ; remember the selected tasks (keep the previous tasks array until the end to keep the objects addresses valid)
@@ -20939,9 +20950,8 @@ saTasksManagePrevious := g_saManageTasks
 g_saManageTasks := Object()
 o_MainMenu.CollectTasks(g_saManageTasks)
 
-GuiControl, 2:-Redraw, f_lvTasksManageList
-LV_Delete()
-strTasksManageEmptyDate := (g_blnManageTasksSortDesc ? "00000000000000" : "99999999999999") ; tasks without date at the end of the list in both sort orders
+; filter the tasks and build the list of their sort keys followed by their index in g_saManageTasks
+strTasksManageSortList := ""
 for intTasksManageIndex, oTasksManageTask in g_saManageTasks
 {
 	aaTasksManageTask := oTasksManageTask.AA
@@ -20958,12 +20968,28 @@ for intTasksManageIndex, oTasksManageTask in g_saManageTasks
 	if StrLen(strTasksManageSearchFilter) and !InStr(aaTasksManageTask.strFavoriteName, strTasksManageSearchFilter)
 		continue
 
+	strTasksManageSortList .= TaskSortKey(oTasksManageTask, g_intManageTasksSortBy, intTasksManageIndex, g_blnManageTasksSortDesc) . "`t" . intTasksManageIndex . "`n"
+}
+Sort, strTasksManageSortList, % (g_blnManageTasksSortDesc ? "R" : "") ; alphabetical, not case sensitive, R for descending order
+
+; load the sorted tasks in the list
+GuiControl, 2:-Redraw, f_lvTasksManageList
+LV_Delete()
+Loop, Parse, strTasksManageSortList, `n
+{
+	if !StrLen(A_LoopField)
+		continue
+	saTasksManageSortLine := StrSplit(A_LoopField, "`t")
+	intTasksManageIndex := saTasksManageSortLine[saTasksManageSortLine.MaxIndex()] ; index is the last field
+	oTasksManageTask := g_saManageTasks[intTasksManageIndex + 0]
+	aaTasksManageTask := oTasksManageTask.AA
+
 	intTasksManageIcon := 0
 	for intIndex, strStatus in saTasksManageStatusCodes
 		if (strStatus = aaTasksManageTask.strTaskStatus)
 			intTasksManageIcon := intIndex
 
-	; Status|Task Name|Category|Start|Due|End|Menu|Pinned|Items|Start ISO (hidden)|Due ISO (hidden)|End ISO (hidden)|Index (hidden)
+	; Status|Task Name|Category|Start|Due|End|Menu|Pinned|Items|Index (hidden)
 	LV_Add("Icon" . intTasksManageIcon
 		, GetTaskStatusLabel(aaTasksManageTask.strTaskStatus)
 		, aaTasksManageTask.strFavoriteName
@@ -20974,22 +21000,14 @@ for intTasksManageIndex, oTasksManageTask in g_saManageTasks
 		, aaTasksManageTask.oParentMenu.AA.strMenuPath
 		, (aaTasksManageTask.blnTaskPinned ? Trim(g_strPinnedTaskPrefix) : "")
 		, TaskItemsCount(oTasksManageTask)
-		, (StrLen(aaTasksManageTask.strTaskStartDate) ? aaTasksManageTask.strTaskStartDate : strTasksManageEmptyDate)
-		, (StrLen(aaTasksManageTask.strTaskDueDate) ? aaTasksManageTask.strTaskDueDate : strTasksManageEmptyDate)
-		, (StrLen(aaTasksManageTask.strTaskEndDate) ? aaTasksManageTask.strTaskEndDate : strTasksManageEmptyDate)
 		, intTasksManageIndex)
 	if aaTasksManageSelected.HasKey(&oTasksManageTask)
 		LV_Modify(LV_GetCount(), "Select")
 }
 
-; sort (dates columns 4 to 6 are sorted on hidden ISO columns 10 to 12)
-LV_ModifyCol((g_intManageTasksSortColumn >= 4 and g_intManageTasksSortColumn <= 6 ? g_intManageTasksSortColumn + 6 : g_intManageTasksSortColumn)
-	, (g_blnManageTasksSortDesc ? "SortDesc" : "Sort"))
-
 Loop, 9 ; visible columns
 	LV_ModifyCol(A_Index, "AutoHdr")
-Loop, 4 ; hidden columns
-	LV_ModifyCol(A_Index + 9, 0)
+LV_ModifyCol(10, 0) ; Index (hidden)
 
 if !LV_GetNext() and (A_ThisLabel = "TasksManageListLoad") and (intTasksManageFirstSelectedRow) and LV_GetCount()
 	LV_Modify((intTasksManageFirstSelectedRow <= LV_GetCount() ? intTasksManageFirstSelectedRow : LV_GetCount()), "Select")
@@ -21007,7 +21025,9 @@ saTasksManageStatusCodes := ""
 aaTasksManageSelected := ""
 intTasksManageFirstSelectedRow := ""
 saTasksManagePrevious := ""
-strTasksManageEmptyDate := ""
+intTasksManageSortBy := ""
+strTasksManageSortList := ""
+saTasksManageSortLine := ""
 intTasksManageIndex := ""
 oTasksManageTask := ""
 aaTasksManageTask := ""
@@ -21029,13 +21049,6 @@ if (A_GuiEvent = "DoubleClick")
 {
 	if (LV_GetCount("Selected") = 1)
 		Gosub, TasksManageEdit
-}
-else if (A_GuiEvent = "ColClick")
-{
-	; click on the sorted column reverses the sort order
-	g_blnManageTasksSortDesc := (A_EventInfo = g_intManageTasksSortColumn ? !g_blnManageTasksSortDesc : false)
-	g_intManageTasksSortColumn := A_EventInfo
-	Gosub, TasksManageFiltersChanged
 }
 else if (A_GuiEvent == "I") ; item changed (selection)
 	Gosub, TasksManageButtonsUpdate
@@ -21367,11 +21380,60 @@ TasksManageGetSelected()
 	intRow := 0
 	while (intRow := LV_GetNext(intRow))
 	{
-		LV_GetText(intIndex, intRow, 13) ; Index (hidden) column
+		LV_GetText(intIndex, intRow, 10) ; Index (hidden) column
 		if IsObject(g_saManageTasks[intIndex + 0])
 			saSelected.Push(g_saManageTasks[intIndex + 0])
 	}
 	return saSelected
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskSortKey(oTask, intSortBy, intMenuOrder, blnDesc := false)
+; return the sort key of a task in Manage Tasks according to the "Sort by" dropdown list:
+; 1 Due date (default), 2 Start date, 3 End date, 4 Status, 5 Task name, 6 Category, 7 Menu order
+; dates are sorted on their YYYYMMDDHH24MISS values, tasks without date or category are at the end; ties are sorted by name, then by menu order
+; if blnDesc, the list is sorted in reverse order (Sort R): the "empty" keys are the lowest values to keep the tasks without date or category at the end
+;------------------------------------------------------------
+{
+	aaTask := oTask.AA
+	strNoDate := (blnDesc ? "00000000000000" : "99999999999999")
+	strDue := (StrLen(aaTask.strTaskDueDate) ? aaTask.strTaskDueDate : strNoDate)
+	strTieBreak := aaTask.strFavoriteName . "`t" . Format("{:06}", intMenuOrder)
+
+	if (intSortBy = 2)
+		return (StrLen(aaTask.strTaskStartDate) ? aaTask.strTaskStartDate : strNoDate) . "`t" . strTieBreak
+	else if (intSortBy = 3)
+		return (StrLen(aaTask.strTaskEndDate) ? aaTask.strTaskEndDate : strNoDate) . "`t" . strTieBreak
+	else if (intSortBy = 4) ; status in the order of g_strTaskStatusCodes, then by due date
+	{
+		for intIndex, strStatus in StrSplit(g_strTaskStatusCodes, "|")
+			if (strStatus = aaTask.strTaskStatus)
+				return intIndex . "`t" . strDue . "`t" . strTieBreak
+		return (blnDesc ? "0" : "9") . "`t" . strDue . "`t" . strTieBreak
+	}
+	else if (intSortBy = 5)
+		return strTieBreak
+	else if (intSortBy = 6) ; tasks without category at the end, then by due date
+		return (StrLen(aaTask.strTaskCategory) ? "1" . aaTask.strTaskCategory : (blnDesc ? "0" : "2")) . "`t" . strDue . "`t" . strTieBreak
+	else if (intSortBy = 7)
+		return Format("{:06}", intMenuOrder)
+	else ; 1 or empty
+		return strDue . "`t" . strTieBreak
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageSortByList(intSortBy, blnDesc)
+; return the "Sort by" dropdown list content with the current choice selected and followed by an arrow showing the sort order
+;------------------------------------------------------------
+{
+	strList := ""
+	for intIndex, strChoice in StrSplit(o_L["DialogTasksManageSortByList"], "|")
+		strList .= strChoice . (intIndex = intSortBy ? " " . Chr(blnDesc ? 0x25BC : 0x25B2) . "||" : "|") ; down or up triangle
+	return (SubStr(strList, -1) = "||" ? strList : SubStr(strList, 1, -1)) ; remove the last separator unless the last choice is selected
 }
 ;------------------------------------------------------------
 
