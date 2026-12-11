@@ -9868,6 +9868,7 @@ LoadContainerInGuiCopy(oSourceContainer, blnResetLiveFolderItems)
 		oContainerInGui.SA[intKey] := oItemCopy
 	}
 	oContainerInGui.AA.intMenuIconsSize := oSourceContainer.AA.intMenuIconsSize
+	oContainerInGui.AA.strSourceMenuPath := oSourceContainer.AA.strMenuPath ; used by GuiShow to open the source menu instead of this copy
 
 	if (blnResetLiveFolderItems)
 		g_intNbLiveFolderItems := 0
@@ -17485,7 +17486,16 @@ if !InStr("GuiShowFromAlternative|GuiShowFromGuiSettings|GuiShowFromGuiOutside|G
 	else
 		
 		strThisMenu := o_L["MainMenuName"] ; not "Main" for non-English
-	
+
+	; menu shown with the "Container In Gui" button or QAP feature (or a task menu shown from Manage Tasks): its menu is a copy
+	; of the source menu, open the source menu instead of its copy (or the Main menu if the source menu does not exist anymore)
+	if (strThisMenu = o_L["MenuContainerInGui"])
+	{
+		strThisMenu := o_Containers.AA[o_L["MenuContainerInGui"]].AA.strSourceMenuPath
+		if !StrLen(strThisMenu) or !o_Containers.AA.HasKey(strThisMenu)
+			strThisMenu := o_L["MainMenuName"]
+	}
+
 	if SearchIsVisible() ; reset favorites list
 		gosub, GuiFavoritesListFilterHide
 		
