@@ -39,6 +39,7 @@ Version BETA: 12.4.9.2 (2026-12-##)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
 - fix: in a shared menu, the "✓ Mark as done" and "Pin to Main menu" commands of the task menu were not saved; these commands now reserve the shared menu (refused if it is reserved by another user) and save the change
+- fix: Quick Launch now follows the menu display rules and no longer shows disabled favorites, completed tasks hidden in menus (option "Hide completed tasks in menus") or their content
 
 Version BETA: 12.4.9.1 (2026-12-06)
  
@@ -27528,7 +27529,7 @@ else
 	oQuickLaunchResult := new Container("Menu", "Quick Launch", , , , , true, true) ; init o_MainMenu that replace g_objMainMenu, object of menu structure entry point
 	oQuickLaunchResult.AA.blnFavoritesListFilterExtended := o_Settings.SettingsWindow.blnQuickLaunchExtended.IniValue
 	; Diag(A_ThisLabel, "START", "Main menu")
-	o_MainMenu.LoadSearchResult(f_strQuickLaunch, oQuickLaunchResult) ; populate search result object starting at Main menu
+	o_MainMenu.LoadSearchResult(f_strQuickLaunch, oQuickLaunchResult, true) ; populate search result object starting at Main menu, skipping items not shown in menus
 	if (o_Settings.SettingsWindow.blnQuickLaunchRecentsFrequents.IniValue)
 		loop, parse, % "Recent|Frequent", |
 			loop, parse, % "Menu" . A_LoopField . "Files|" . "Menu" . A_LoopField . "Folders", |
@@ -35529,16 +35530,20 @@ class Container
 	;---------------------------------------------------------
 	
 	;------------------------------------------------------------
-	LoadSearchResult(strSearchString, ByRef oSearchResultContainer)
+	LoadSearchResult(strSearchString, ByRef oSearchResultContainer, blnMenuRulesOnly := false)
 	; return ByRef a container object with items in the search result for Customize search and Quick Launch
+	; with blnMenuRulesOnly (Quick Launch), skip items not shown in menus (disabled items and hidden completed tasks) and their content
 	;------------------------------------------------------------
 	{
 		;  when searching for Quick Search and when Recent items are included, exclude Customize search result container to avoid duplicates
 		if (this.AA.strMenuType = "Search")
 			return
-		
+
 		for intKey, oItem in this.SA
 		{
+			if (blnMenuRulesOnly and (oItem.AA.intFavoriteDisabled = 1 or oItem.IsCompletedTaskHidden()))
+				continue
+
 			strSearchIn := oItem.AA.strFavoriteName . " " . StrReplace(oItem.AA.strFavoriteName, "&", , , 1) ; search with or without the 1st ampersand
 			if (oSearchResultContainer.AA.blnFavoritesListFilterExtended)
 			{
@@ -35573,7 +35578,7 @@ class Container
 			}
 			
 			if (oItem.IsContainer() or oItem.AA.intFavoriteFolderLiveLevels)
-				oItem.AA.oSubMenu.LoadSearchResult(strSearchString, oSearchResultContainer) ; RECURSIVE
+				oItem.AA.oSubMenu.LoadSearchResult(strSearchString, oSearchResultContainer, blnMenuRulesOnly) ; RECURSIVE
 		}
 		
 		return oSearchResult
@@ -37111,8 +37116,7 @@ class Container
 		if (aaItem.intFavoriteDisabled = 1)
 			return "Skip"
 
-		if (aaItem.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
-			and (aaItem.strTaskStatus = "Done" or aaItem.strTaskStatus = "Abandoned"))
+		if oItem.IsCompletedTaskHidden()
 		{
 			blnHiddenTaskSkipped := true ; to avoid consecutive separators around the skipped task
 			return "Skip"
@@ -39440,9 +39444,7 @@ class Container
 				strType := o_L["DialogFavoriteFolderLiveType"]
 			else
 				strType := o_Favorites.GetFavoriteTypeObject(this.AA.strFavoriteType).strFavoriteTypeShortName
-			if (this.AA.intFavoriteDisabled = 1)
-				or (this.AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
-					and (this.AA.strTaskStatus = "Done" or this.AA.strTaskStatus = "Abandoned")) ; completed task hidden in menu
+			if (this.AA.intFavoriteDisabled = 1) or this.IsCompletedTaskHidden()
 				strType := BetweenParenthesis(strType)
 			else if (this.AA.intFavoriteDisabled = -1)
 				strType := "[" . strType . "]"
@@ -39450,7 +39452,17 @@ class Container
 			return strType
 		}
 		;---------------------------------------------------------
-		
+
+		;---------------------------------------------------------
+		IsCompletedTaskHidden()
+		; return true if the item is a completed (done or abandoned) task and the option to hide completed tasks in menus is on
+		;---------------------------------------------------------
+		{
+			return (this.AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
+				and (this.AA.strTaskStatus = "Done" or this.AA.strTaskStatus = "Abandoned"))
+		}
+		;---------------------------------------------------------
+
 		;---------------------------------------------------------
 		GetDefaultIcon4Type(strGuiFavoriteLocation)
 		;---------------------------------------------------------
