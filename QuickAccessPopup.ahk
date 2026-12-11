@@ -39,6 +39,7 @@ Version BETA: 12.4.9.2 (2026-12-##)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
 - fix: in a shared menu, the "✓ Mark as done" and "Pin to Main menu" commands of the task menu were not saved; these commands now reserve the shared menu (refused if it is reserved by another user) and save the change
+- fix: in a shared menu, changes made in the "Manage Shortcuts/Hotstrings" dialog box were not saved; changes made in the "Manage tasks", "Manage Icons" and "Manage Shortcuts/Hotstrings" dialog boxes now reserve the shared menu (refused if it is reserved by another user); if the shared menu was modified by another user since it was loaded, it is refreshed, the change is cancelled and the list is reloaded
 - fix: Quick Launch now follows the menu display rules and no longer shows disabled favorites, completed tasks hidden in menus (option "Hide completed tasks in menus") or their content
 
 Version BETA: 12.4.9.1 (2026-12-06)
@@ -6060,6 +6061,7 @@ global g_strTaskStatusCodes := "Upcoming|InProgress|Overdue|Done|Abandoned" ; or
 global g_blnEditTaskOptionsTab := false ; true to open the Edit Favorite dialog box on the "Task Options" tab (from "Edit this task" in task menu or "Edit" in Manage Tasks)
 global g_blnManageTasksOpen := false ; true while the Manage Tasks dialog box is open (generated task commands and Alternative menu are refused)
 global g_saManageTasks ; tasks collected in Manage Tasks, the hidden last column of the list is the index in this array
+global g_blnManageTasksMenuReloaded := false ; true if a shared menu was reloaded when reserving it in Manage Tasks (tasks objects in g_saManageTasks are obsolete)
 global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external settings files while Manage Tasks is open
 global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
 global g_intManageTasksSortBy := 1 ; current "Sort by" choice in Manage Tasks (see TaskSortKey)
@@ -20715,8 +20717,16 @@ if (A_GuiEvent = "DoubleClick")
 			; SelectShortcut returns the new shortcut, "None" if no shortcut or empty string if cancelled
 			if !StrLen(g_strNewFavoriteShortcut)
 				g_strNewFavoriteShortcut := o_EditedFavorite.AA.strFavoriteShortcut
-			
-			Gosub, UpdateFavoriteObjectSaveShortcutList ; updates o_EditedFavorite.AA.strFavoriteShortcut with g_strNewFavoriteShortcut and enable Settings save/Cancel buttons
+
+			if (o_EditedFavorite.AA.strFavoriteShortcut . "" <> g_strNewFavoriteShortcut . "") ; if changed (as in UpdateFavoriteObjectSaveShortcutList), reserve the shared menu (if any)
+				and (HasShortcut(o_EditedFavorite.AA.strFavoriteShortcut) or HasShortcut(g_strNewFavoriteShortcut))
+				and !ReserveExternalMenuOfItem(o_EditedFavorite, 2, blnHotkeysManageMenuReloaded)
+			{
+				if (blnHotkeysManageMenuReloaded) ; shared menu reloaded, update the list
+					Gosub, HotkeysManageListLoad
+			}
+			else
+				Gosub, UpdateFavoriteObjectSaveShortcutList ; updates o_EditedFavorite.AA.strFavoriteShortcut with g_strNewFavoriteShortcut and enable Settings save/Cancel buttons
 		}
 	else ; Hotstring
 	{
@@ -20728,12 +20738,20 @@ if (A_GuiEvent = "DoubleClick")
 		; SelectHotstring returns the new hotstring (AHK format ":options:trigger"), empty string if no trigger
 		if (blnEscaped)
 			g_strNewFavoriteHotstring := strTempFavoriteHotstring
-		
-		Gosub, UpdateFavoriteObjectSaveHotstringList ; updates o_EditedFavorite.AA.strFavoriteHotstring with g_strNewFavoriteHotstring and enable Settings save/Cancel buttons
+
+		if !(o_EditedFavorite.AA.strFavoriteHotstring == g_strNewFavoriteHotstring) ; if changed (case-sensitive), reserve the shared menu (if any)
+			and !ReserveExternalMenuOfItem(o_EditedFavorite, 2, blnHotkeysManageMenuReloaded)
+		{
+			if (blnHotkeysManageMenuReloaded) ; shared menu reloaded, update the list
+				Gosub, HotkeysManageListLoad
+		}
+		else
+			Gosub, UpdateFavoriteObjectSaveHotstringList ; updates o_EditedFavorite.AA.strFavoriteHotstring with g_strNewFavoriteHotstring and enable Settings save/Cancel buttons
 	}
 }
 
 HotkeysManageListEventsCleanup:
+blnHotkeysManageMenuReloaded := ""
 intActiveTab := ""
 intItemPosition := ""
 strHotkeyType := ""
@@ -21202,6 +21220,7 @@ Gui, 2:Default
 Gui, 2:ListView, f_lvTasksManageList
 strTasksManageLabel := A_ThisLabel ; A_ThisLabel is changed by Gosub below
 saTasksManageSelected := TasksManageGetSelected()
+g_blnManageTasksMenuReloaded := false ; set by TasksManageCanChange if a shared menu is reloaded, then stop changing tasks (obsolete objects) and reload the list
 
 if (strTasksManageLabel = "TasksManageMarkDone")
 {
@@ -21223,12 +21242,16 @@ if (strTasksManageLabel = "TasksManageMarkDone")
 		return
 	}
 	for intIndex, oTasksManageTask in saTasksManageToChange
+	{
 		if TasksManageCanChange(oTasksManageTask)
 		{
 			oTasksManageTask.AA.strTaskStatus := "Done"
 			oTasksManageTask.AA.strTaskEndDate := GetTaskEndDate("Done", oTasksManageTask.AA.strTaskEndDate) ; now if no end date yet
 			blnTasksManageChanged := true
 		}
+		else if (g_blnManageTasksMenuReloaded)
+			break
+	}
 }
 else if (strTasksManageLabel = "TasksManagePin")
 {
@@ -21239,11 +21262,15 @@ else if (strTasksManageLabel = "TasksManagePin")
 	}
 	blnTasksManagePin := !(saTasksManageSelected[1].AA.blnTaskPinned) ; button is enabled only if all selected tasks have the same pinned state
 	for intIndex, oTasksManageTask in saTasksManageSelected
+	{
 		if TasksManageCanChange(oTasksManageTask)
 		{
 			oTasksManageTask.AA.blnTaskPinned := (blnTasksManagePin ? 1 : 0)
 			blnTasksManageChanged := true
 		}
+		else if (g_blnManageTasksMenuReloaded)
+			break
+	}
 	if (blnTasksManagePin and blnTasksManageChanged)
 		g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
 }
@@ -21265,8 +21292,13 @@ else ; TasksManageRemove
 	for intIndex, oTasksManageTask in saTasksManageSelected
 	{
 		if TasksManageIsInRemovedContainer(oTasksManageTask) ; already removed with a selected parent task
-			or !TasksManageCanChange(oTasksManageTask)
 			continue
+		if !TasksManageCanChange(oTasksManageTask)
+		{
+			if (g_blnManageTasksMenuReloaded)
+				break
+			continue
+		}
 
 		; remove the task's shortcut (as in GuiRemoveFavorite)
 		o_EditedFavorite := oTasksManageTask
@@ -21559,14 +21591,44 @@ TaskIsInReadOnlyMenu(oTask)
 ;------------------------------------------------------------
 TasksManageCanChange(oTask)
 ; return true if the task can be changed; if it is in a shared menu, reserve this menu and flag it to be saved (as when changing a favorite in the Customize window)
+; if the shared menu was reloaded when reserved, the tasks objects in g_saManageTasks are obsolete:
+; return false and set g_blnManageTasksMenuReloaded (callers stop changing tasks and reload the list)
 ;------------------------------------------------------------
 {
-	if oTask.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
+	blnCanChange := ReserveExternalMenuOfItem(oTask, 2, blnReloaded)
+	if (blnReloaded)
+		g_blnManageTasksMenuReloaded := true
+	return blnCanChange
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+ReserveExternalMenuOfItem(oItem, varOwner, ByRef blnReloaded)
+; used by Manage dialog boxes (Tasks, Icons, Shortcuts/Hotstrings) before changing an item object
+; if the item is in a shared menu, reserve this menu and flag it to be saved; return true if the item can be changed
+; if the shared menu was modified by another user since it was loaded, it is reloaded when reserved: the objects of this menu
+; kept by the caller are obsolete, display a message (owned by varOwner), set blnReloaded to true and return false (caller must reload its list)
+;------------------------------------------------------------
+{
+	blnReloaded := false
+	if !oItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
+		return true
+
+	strLoadedBefore := oExternalMenu.AA.strMenuExternalLastModifiedWhenLoaded
+	blnInGui := (oExternalMenu.AA.strMenuPath = o_MenuInGui.AA.strMenuPath) ; if in gui, ExternalMenuAvailableForLock displays the error message
+	blnAvailable := oExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
+	if (oExternalMenu.AA.strMenuExternalLastModifiedWhenLoaded <> strLoadedBefore) ; menu reloaded
 	{
-		if !oExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
-			return false
-		oExternalMenu.AA.blnNeedSave := true
+		if !(blnInGui)
+			Oops(varOwner, o_L["OopsErrorIniFileModified"])
+		blnReloaded := true
+		return false
 	}
+	if !(blnAvailable)
+		return false
+
+	oExternalMenu.AA.blnNeedSave := true
 	return true
 }
 ;------------------------------------------------------------
@@ -21687,6 +21749,7 @@ return
 LoadIconsManageList:
 LoadIconsManageListPrev:
 LoadIconsManageListNext:
+LoadIconsManageListRefresh: ; keep the current page (after g_saManageIcons was reloaded)
 ;------------------------------------------------------------
 
 intIconsManageListWinID := WinExist("A")
@@ -21696,6 +21759,8 @@ if (A_ThisLabel = "LoadIconsManageListNext")
 	g_intIconsManageStartingRow += g_intIconsManageRows
 else if (A_ThisLabel = "LoadIconsManageListPrev")
 	g_intIconsManageStartingRow -= g_intIconsManageRows
+else if (A_ThisLabel = "LoadIconsManageListRefresh")
+	g_intIconsManageStartingRow := (g_intIconsManageStartingRow <= g_saManageIcons.MaxIndex() ? g_intIconsManageStartingRow : 1)
 else ; LoadIconsManageList
 	g_intIconsManageStartingRow := 1
 
@@ -21777,15 +21842,24 @@ GuiControl, 2:Move, f_picIconCurrent%intIconRow%, % "w" . SI_intIconSize . " h" 
 
 if (g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource <> strIconResource)
 {
-	if g_saManageIcons[intManageIconsIndex].AA.oParentMenu.FavoriteIsUnderExternalMenu(o_ExternalMenu)
-		if !o_ExternalMenu.ExternalMenuAvailableForLock()
-			; this favorite could not be edited because it is in an external menu locked by another user,
-			; or because external settings file is in a read-only folder, or because external files was modified 
-			; by another user since it was loaded in QAP by this user
-			goto, IconsManagePickIconDialogCleanup
-		else ; flag that this external menu needs to be saved
-			o_ExternalMenu.AA.blnNeedSave := true ; fix add .AA ?
-	; else continue
+	; if the favorite is in a shared menu, reserve it and flag it to be saved; the favorite cannot be changed if this menu is reserved by another user
+	; or if its settings file is read-only; if the menu was modified by another user since it was loaded, it is reloaded and the list must be reloaded
+	if !ReserveExternalMenuOfItem(g_saManageIcons[intManageIconsIndex], 2, blnIconsManageMenuReloaded)
+	{
+		if (blnIconsManageMenuReloaded)
+		{
+			g_saManageIcons := Object()
+			o_MainMenu.LoadMenuIconsManage()
+			Gosub, LoadIconsManageListRefresh
+		}
+		else ; restore the current icon
+		{
+			ParseIconResource(g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource, strInconFile, intIconIndex)
+			GuiControl, 2:, f_picIconCurrent%intIconRow%, % "*icon" . intIconIndex . " " . strInconFile
+			GuiControl, 2:Move, f_picIconCurrent%intIconRow%, % "w" . SI_intIconSize . " h" . SI_intIconSize
+		}
+		goto, IconsManagePickIconDialogCleanup
+	}
 
 	; save new icon in item
 	g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource := strIconResource
@@ -21795,9 +21869,12 @@ if (g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource <> strIconRe
 
 IconsManagePickIconDialogCleanup:
 intIconRow := ""
+intManageIconsIndex := ""
 strIconResource := ""
-objExternalMenu := ""
 strTempNewIconResource := ""
+strInconFile := ""
+intIconIndex := ""
+blnIconsManageMenuReloaded := ""
 
 return
 ;------------------------------------------------------------
@@ -36924,8 +37001,8 @@ class Container
 					Sleep, 20 ; for safety
 					o_Settings.RenameIniSection(s_strIniFile, "Favorites-New", "Favorites")
 					strIniDateTimeAfter := ExternalMenuGetModifiedDateTime(s_strIniFile)
-					oItem.AA.oSubMenu.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
-					oItem.AA.oSubMenu.strMenuExternalLastModifiedNow := strIniDateTimeAfter
+					oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
+					oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedNow := strIniDateTimeAfter
 					oItem.AA.oSubMenu.AA.blnNeedSave := false
 					IniWrite, %strIniDateTimeAfter%, %s_strIniFile%, Global, LastModified
 					
