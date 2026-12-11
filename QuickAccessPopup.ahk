@@ -36,6 +36,7 @@ Version BETA: 12.4.9.2 (2026-12-##)
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
 - new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
 - new command "Pin to Main menu" in the task menu (and option in the "Task Options" tab) to display the task at the top of the Main menu, followed by a separator; use "Unpin from Main menu" to remove it (pinned tasks are displayed in the order of the menus, with the 📌 prefix, and are not displayed if they are hidden in their own menu)
+- in collaborative or centralized shared menus, pinned tasks are specific to each user: the pinned state is saved in the user's settings file (section "[TasksPinned]") instead of the shared settings file, pinning does not reserve the shared menu and is allowed in read-only shared menus (if a task is renamed or moved in the shared menu, it must be pinned again)
 - new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it with the "Sort by" dropdown list (due, start or end date, status, name, category or menu order; select the same choice again to reverse the order; tasks without date are at the end)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
@@ -6062,6 +6063,7 @@ global g_strTaskStatusCodes := "Upcoming|InProgress|Overdue|Done|Abandoned" ; or
 global g_blnEditTaskOptionsTab := false ; true to open the Edit Favorite dialog box on the "Task Options" tab (from "Edit this task" in task menu or "Edit" in Manage Tasks)
 global g_blnManageTasksOpen := false ; true while the Manage Tasks dialog box is open (generated task commands and Alternative menu are refused)
 global g_saManageTasks ; tasks collected in Manage Tasks, the hidden last column of the list is the index in this array
+global g_aaTasksPinnedLocal := Object() ; keys of tasks pinned by this user in collaborative or centralized shared menus (see TaskPinnedLocalKey)
 global g_blnManageTasksMenuReloaded := false ; true if a shared menu was reloaded when reserving it in Manage Tasks (tasks objects in g_saManageTasks are obsolete)
 global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external settings files while Manage Tasks is open
 global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
@@ -7675,6 +7677,8 @@ else
 
 	; if we have a section [Favorites-New], the last save was incomplete
 	CheckLastSaveIncomplete(o_Settings.strIniFile)
+
+	TasksPinnedLocalLoad() ; pinned state of tasks in collaborative or centralized shared menus, used when loading tasks
 
 	if (o_MainMenu.LoadFavoritesFromIniFile() <> "EOM")
 	{
@@ -15621,9 +15625,12 @@ if !IsObject(oTaskItem) or (oTaskItem.AA.strFavoriteType <> "Task") ; by safety
 	return
 }
 
+; in a collaborative or centralized shared menu, the pinned state is saved in the user's settings file (no need to reserve the shared menu, allowed if read-only)
+blnTaskPinLocalTemp := (strTaskMenuLabelTemp = "TaskMenuPin" and StrLen(TaskPinnedLocalKey(oTaskItem)))
+
 ; refuse if the task is in a read-only shared menu
 oTaskParentMenu := oTaskItem.AA.oParentMenu
-while IsObject(oTaskParentMenu)
+while !(blnTaskPinLocalTemp) and IsObject(oTaskParentMenu)
 {
 	if (oTaskParentMenu.AA.strMenuType = "External") and ExternalMenuIsReadOnly(oTaskParentMenu.AA.strMenuExternalSettingsPath)
 	{
@@ -15648,7 +15655,7 @@ if (strTaskMenuLabelTemp = "TaskMenuMarkDone")
 }
 
 ; if the task is in a shared menu, reserve this menu (refused if reserved by another user) and flag it to be saved (as in TasksManageCanChange)
-if oTaskItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oTaskExternalMenu)
+if !(blnTaskPinLocalTemp) and oTaskItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oTaskExternalMenu)
 {
 	if !oTaskExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
 	{
@@ -15705,6 +15712,7 @@ oTaskParentMenu := ""
 strTaskMenuInGuiTemp := ""
 intTaskGuiStyleTemp := ""
 strTaskMenuLabelTemp := ""
+blnTaskPinLocalTemp := ""
 
 return
 ;------------------------------------------------------------
@@ -21126,12 +21134,17 @@ saTasksManageSelected := TasksManageGetSelected()
 intTasksManageNbSelected := saTasksManageSelected.Length()
 
 blnTasksManageReadOnly := false
+blnTasksManagePinReadOnly := false ; pinned state of tasks in collaborative or centralized shared menus is saved in the user's settings file, can be changed if read-only
 blnTasksManageActive := false
 intTasksManageNbPinned := 0
 for intIndex, oTasksManageTask in saTasksManageSelected
 {
 	if TaskIsInReadOnlyMenu(oTasksManageTask)
+	{
 		blnTasksManageReadOnly := true
+		if !StrLen(TaskPinnedLocalKey(oTasksManageTask))
+			blnTasksManagePinReadOnly := true
+	}
 	if !InStr("|Done|Abandoned|", "|" . oTasksManageTask.AA.strTaskStatus . "|")
 		blnTasksManageActive := true
 	if (oTasksManageTask.AA.blnTaskPinned)
@@ -21142,7 +21155,7 @@ blnTasksManageOne := (intTasksManageNbSelected = 1)
 GuiControl, % "2:Enable" . blnTasksManageOne, f_btnTasksManageEdit
 GuiControl, % "2:Enable" . blnTasksManageOne, f_btnTasksManageItems
 GuiControl, % "2:Enable" . (blnTasksManageActive and !blnTasksManageReadOnly), f_btnTasksManageDone
-GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageReadOnly
+GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManagePinReadOnly
 	and (intTasksManageNbPinned = 0 or intTasksManageNbPinned = intTasksManageNbSelected)), f_btnTasksManagePin
 GuiControl, 2:, f_btnTasksManagePin
 	, % o_L[(intTasksManageNbSelected > 0 and intTasksManageNbPinned = intTasksManageNbSelected) ? "DialogTasksManageButtonUnpin" : "DialogTasksManageButtonPin"]
@@ -21153,6 +21166,7 @@ GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageRead
 saTasksManageSelected := ""
 intTasksManageNbSelected := ""
 blnTasksManageReadOnly := ""
+blnTasksManagePinReadOnly := ""
 blnTasksManageActive := ""
 intTasksManageNbPinned := ""
 blnTasksManageOne := ""
@@ -21269,7 +21283,8 @@ else if (strTasksManageLabel = "TasksManagePin")
 	blnTasksManagePin := !(saTasksManageSelected[1].AA.blnTaskPinned) ; button is enabled only if all selected tasks have the same pinned state
 	for intIndex, oTasksManageTask in saTasksManageSelected
 	{
-		if TasksManageCanChange(oTasksManageTask)
+		; in collaborative or centralized shared menus, the pinned state is saved in the user's settings file (no need to reserve the shared menu)
+		if StrLen(TaskPinnedLocalKey(oTasksManageTask)) or TasksManageCanChange(oTasksManageTask)
 		{
 			oTasksManageTask.AA.blnTaskPinned := (blnTasksManagePin ? 1 : 0)
 			blnTasksManageChanged := true
@@ -21657,6 +21672,96 @@ TasksManageIsInRemovedContainer(oTask)
 ;------------------------------------------------------------
 
 
+;------------------------------------------------------------
+TaskPinnedLocalKey(oTask)
+; in collaborative (2) or centralized (3) shared menus, the pinned state of tasks is specific to each user and saved in the user's settings file
+; (section [TasksPinned]) instead of the shared settings file; return the key identifying the task in this section, or empty if the task
+; is not in a collaborative or centralized shared menu; the key is "shared settings file path|task path in the shared menu"
+;------------------------------------------------------------
+{
+	if !oTask.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu) or (oExternalMenu.AA.intMenuExternalType < 2)
+		return ""
+
+	return oExternalMenu.AA.strMenuExternalSettingsPath . "|"
+		. SubStr(oTask.AA.oParentMenu.AA.strMenuPath . g_strMenuPathSeparatorWithSpaces . oTask.AA.strFavoriteName, StrLen(oExternalMenu.AA.strMenuPath) + 1)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalLoad()
+; load the keys of tasks pinned by this user in collaborative or centralized shared menus (see TaskPinnedLocalKey) from the [TasksPinned] section
+; of the user's settings file in g_aaTasksPinnedLocal (used when loading tasks)
+;------------------------------------------------------------
+{
+	g_aaTasksPinnedLocal := Object()
+	Loop
+	{
+		strKey := o_Settings.ReadIniValue("Pinned" . A_Index, " ", "TasksPinned", o_Settings.strIniFile) ; empty if not found
+		if !StrLen(strKey)
+			break
+		g_aaTasksPinnedLocal[strKey] := 1
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalSave()
+; update g_aaTasksPinnedLocal with the pinned state of the loaded tasks in collaborative or centralized shared menus and,
+; if changed, save it to the [TasksPinned] section of the user's settings file (keys of tasks in shared menus not loaded are kept)
+;------------------------------------------------------------
+{
+	strBefore := TasksPinnedLocalList()
+	TasksPinnedLocalUpdate(o_MainMenu)
+	strAfter := TasksPinnedLocalList()
+	if (strAfter == strBefore)
+		return
+
+	IniDelete, % o_Settings.strIniFile, TasksPinned
+	Loop, Parse, strAfter, `n
+		if StrLen(A_LoopField)
+			IniWrite, %A_LoopField%, % o_Settings.strIniFile, TasksPinned, % "Pinned" . A_Index
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalUpdate(oContainer)
+; update g_aaTasksPinnedLocal with the pinned state of tasks in collaborative or centralized shared menus under oContainer (recursive)
+;------------------------------------------------------------
+{
+	for intKey, oItem in oContainer.SA
+	{
+		if (oItem.AA.strFavoriteType = "Task")
+		{
+			strKey := TaskPinnedLocalKey(oItem)
+			if StrLen(strKey)
+				if (oItem.AA.blnTaskPinned)
+					g_aaTasksPinnedLocal[strKey] := 1
+				else
+					g_aaTasksPinnedLocal.Delete(strKey)
+		}
+		if InStrFavoriteType("Menu|External|Task", oItem.AA.strFavoriteType)
+			TasksPinnedLocalUpdate(oItem.AA.oSubMenu) ; RECURSIVE
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalList()
+; return the keys in g_aaTasksPinnedLocal, one per line
+;------------------------------------------------------------
+{
+	strList := ""
+	for strKey in g_aaTasksPinnedLocal
+		strList .= strKey . "`n"
+	return strList
+}
+;------------------------------------------------------------
+
+
 ;============================================================
 GuiIconsManage:
 GuiIconsManageFromQAPFeature:
@@ -22001,6 +22106,7 @@ if (g_blnReplaceSpecialFolderLocationBackup)
 SetCursor(true, "wait") ; set wait cursor during saving, was ToolTip, % o_L["ToolTipSaving"]
 Diag(A_ThisLabel, "Start Root", "START")
 o_MainMenu.SaveFavoritesToIniFile()
+TasksPinnedLocalSave() ; pinned state of tasks in collaborative or centralized shared menus
 Diag(A_ThisLabel, "Start Root", "STOP-SHOW")
 SetCursor(false) ; reset cursor after refresh
 
@@ -35497,6 +35603,7 @@ class Container
 			this.AA.strMenuExternalLastModifiedWhenLoaded := strLastModified
 			this.AA.strMenuExternalLastModifiedNow := strLastModified
 			this.AA.strMenuExternalLastModifiedFromNetworkOrCoud := blnLastModifiedFromNetworkOrCoud
+			this.AA.intMenuExternalType := o_Settings.ReadIniValue("MenuType", 1, "Global", this.AA.strMenuExternalSettingsPath) ; 1 Personal (default), 2 Collaborative or 3 Centralized (used by TaskPinnedLocalKey)
 			
 			; if this menu is already locked by this user (because something unexpected happened and the lock was not released previously), unlock it immediately
 			strMenuExternalReservedBy := o_Settings.ReadIniValue("MenuReservedBy", " ", "Global", this.AA.strMenuExternalSettingsPath)
@@ -36974,7 +37081,8 @@ class Container
 			; "|" and ";" are refused in category, other values never contain them
 			strIniLine .= (oItem.AA.strFavoriteType = "Task"
 				? oItem.AA.strTaskStartDate . ";" . oItem.AA.strTaskDueDate . ";" . oItem.AA.strTaskStatus
-					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll . ";" . oItem.AA.blnTaskPinned
+					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll
+					. ";" . (StrLen(TaskPinnedLocalKey(oItem)) ? "" : oItem.AA.blnTaskPinned) ; in collaborative or centralized shared menus, pinned state saved in the user's settings file
 					. ";" . oItem.AA.blnTaskNoMarkDone
 				: "") . "|" ; 39
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
@@ -37688,6 +37796,9 @@ class Container
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
 				this.InsertItemValue("blnTaskLaunchAll", saTaskProperties[6]) ; boolean, add "Launch all items" to the task menu
 				this.InsertItemValue("blnTaskPinned", saTaskProperties[7]) ; boolean, task pinned at the top of the Main menu
+				strTaskPinnedLocalKey := TaskPinnedLocalKey(this)
+				if StrLen(strTaskPinnedLocalKey) ; in collaborative or centralized shared menus, the pinned state is specific to the user
+					this.AA.blnTaskPinned := (g_aaTasksPinnedLocal.HasKey(strTaskPinnedLocalKey) ? 1 : 0)
 				this.InsertItemValue("blnTaskNoMarkDone", saTaskProperties[8]) ; boolean, remove "Mark as done" from the task menu (empty in tasks saved before this option)
 				if (this.AA.blnTaskPinned)
 					g_blnHasPinnedTasks := true
