@@ -45,3 +45,5 @@ Distribution-files/Old/
 toto.ahk
 *.csv
 .vscode/
+.claude/
+CLAUDE.md

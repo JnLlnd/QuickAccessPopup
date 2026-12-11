@@ -31,6 +31,13 @@ limitations under the License.
 HISTORY
 =======
 
+Version BETA: 12.4.9.3 (2026-12-11)
+- new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
+- in collaborative or centralized shared menus, pinned tasks are specific to each user: the pinned state is saved in the user's settings file (section "[TasksPinned]") instead of the shared settings file, pinning does not reserve the shared menu and is allowed in read-only shared menus (if a task is renamed or moved in the shared menu, it must be pinned again)
+- fix: in a shared menu, the "✓ Mark as done" and "Pin to Main menu" commands of the task menu were not saved; these commands now reserve the shared menu (refused if it is reserved by another user) and save the change
+- fix: in a shared menu, changes made in the "Manage Shortcuts/Hotstrings" dialog box were not saved; changes made in the "Manage tasks", "Manage Icons" and "Manage Shortcuts/Hotstrings" dialog boxes now reserve the shared menu (refused if it is reserved by another user); if the shared menu was modified by another user since it was loaded, it is refreshed, the change is cancelled and the list is reloaded
+- fix: Quick Launch now follows the menu display rules and no longer shows disabled favorites, completed tasks hidden in menus (option "Hide completed tasks in menus") or their content
+ 
 Version BETA: 12.4.9.2 (2026-12-09)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
@@ -38,7 +45,7 @@ Version BETA: 12.4.9.2 (2026-12-09)
 - new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it with the "Sort by" dropdown list (due, start or end date, status, name, category or menu order; select the same choice again to reverse the order; tasks without date are at the end)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
-
+ 
 Version BETA: 12.4.9.1 (2026-12-06)
  
 New favorite type "Task"
@@ -5899,7 +5906,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.4.9.2
+;@Ahk2Exe-SetVersion 12.4.9.3
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -5968,7 +5975,7 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.4.9.2" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentVersion := "12.4.9.3" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
 global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
@@ -6058,6 +6065,8 @@ global g_strTaskStatusCodes := "Upcoming|InProgress|Overdue|Done|Abandoned" ; or
 global g_blnEditTaskOptionsTab := false ; true to open the Edit Favorite dialog box on the "Task Options" tab (from "Edit this task" in task menu or "Edit" in Manage Tasks)
 global g_blnManageTasksOpen := false ; true while the Manage Tasks dialog box is open (generated task commands and Alternative menu are refused)
 global g_saManageTasks ; tasks collected in Manage Tasks, the hidden last column of the list is the index in this array
+global g_aaTasksPinnedLocal := Object() ; keys of tasks pinned by this user in collaborative or centralized shared menus (see TaskPinnedLocalKey)
+global g_blnManageTasksMenuReloaded := false ; true if a shared menu was reloaded when reserving it in Manage Tasks (tasks objects in g_saManageTasks are obsolete)
 global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external settings files while Manage Tasks is open
 global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
 global g_intManageTasksSortBy := 1 ; current "Sort by" choice in Manage Tasks (see TaskSortKey)
@@ -7670,6 +7679,8 @@ else
 
 	; if we have a section [Favorites-New], the last save was incomplete
 	CheckLastSaveIncomplete(o_Settings.strIniFile)
+
+	TasksPinnedLocalLoad() ; pinned state of tasks in collaborative or centralized shared menus, used when loading tasks
 
 	if (o_MainMenu.LoadFavoritesFromIniFile() <> "EOM")
 	{
@@ -15437,9 +15448,13 @@ Gui, 2:Add, ComboBox, x20 y+5 w300 vf_strTaskCategory, % GetTaskCategoriesList()
 Gui, 2:Font
 GuiControl, 2:Text, f_strTaskCategory, % o_EditedFavorite.AA.strTaskCategory ; set the edit field even if the category is not in the list
 
+; add the "Mark as done" command to the task menu (checked by default, stored as blnTaskNoMarkDone for tasks saved before this option)
+Gui, 2:Add, Checkbox, % "x20 y+20 w500 vf_blnTaskMarkDone " . (o_EditedFavorite.AA.blnTaskNoMarkDone ? "" : "checked")
+	, % o_L["DialogTaskMarkDone"]
+
 ; add the "Launch all items" command to the task menu
-Gui, 2:Add, Checkbox, % "x20 y+20 w500 vf_blnTaskLaunchAll " . (o_EditedFavorite.AA.blnTaskLaunchAll ? "checked" : "")
-	, % L(o_L["DialogTaskLaunchAll"], o_L["MenuLaunchAllItems"])
+Gui, 2:Add, Checkbox, % "x20 y+10 w500 vf_blnTaskLaunchAll " . (o_EditedFavorite.AA.blnTaskLaunchAll ? "checked" : "")
+	, % o_L["DialogTaskLaunchAll"]
 
 ; pin the task at the top of the Main menu
 Gui, 2:Add, Checkbox, % "x20 y+10 w500 vf_blnTaskPinned " . (o_EditedFavorite.AA.blnTaskPinned ? "checked" : "")
@@ -15612,9 +15627,12 @@ if !IsObject(oTaskItem) or (oTaskItem.AA.strFavoriteType <> "Task") ; by safety
 	return
 }
 
+; in a collaborative or centralized shared menu, the pinned state is saved in the user's settings file (no need to reserve the shared menu, allowed if read-only)
+blnTaskPinLocalTemp := (strTaskMenuLabelTemp = "TaskMenuPin" and StrLen(TaskPinnedLocalKey(oTaskItem)))
+
 ; refuse if the task is in a read-only shared menu
 oTaskParentMenu := oTaskItem.AA.oParentMenu
-while IsObject(oTaskParentMenu)
+while !(blnTaskPinLocalTemp) and IsObject(oTaskParentMenu)
 {
 	if (oTaskParentMenu.AA.strMenuType = "External") and ExternalMenuIsReadOnly(oTaskParentMenu.AA.strMenuExternalSettingsPath)
 	{
@@ -15626,6 +15644,42 @@ while IsObject(oTaskParentMenu)
 	oTaskParentMenu := oTaskParentMenu.AA.oParentMenu
 }
 
+; ask confirmation before marking the task as done (before reserving the shared menu, if any)
+if (strTaskMenuLabelTemp = "TaskMenuMarkDone")
+{
+	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTaskMarkDonePrompt"], oTaskItem.AA.strFavoriteName)
+	IfMsgBox, No
+	{
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		return
+	}
+}
+
+; if the task is in a shared menu, reserve this menu (refused if reserved by another user) and flag it to be saved (as in TasksManageCanChange)
+if !(blnTaskPinLocalTemp) and oTaskItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oTaskExternalMenu)
+{
+	if !oTaskExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
+	{
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		oTaskExternalMenu := ""
+		return
+	}
+	oTaskExternalMenu.AA.blnNeedSave := true
+
+	; the shared menu is reloaded by ExternalMenuAvailableForLock if it was changed by another user since it was loaded, get the task item again
+	oTaskItem := (o_Containers.AA.HasKey(A_ThisMenu) ? o_Containers.AA[A_ThisMenu].GetContainerItem() : "")
+	if !IsObject(oTaskItem) or (oTaskItem.AA.strFavoriteType <> "Task") ; task removed by another user
+	{
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		oTaskExternalMenu := ""
+		return
+	}
+}
+oTaskExternalMenu := ""
+
 if (strTaskMenuLabelTemp = "TaskMenuPin")
 {
 	oTaskItem.AA.blnTaskPinned := !(oTaskItem.AA.blnTaskPinned)
@@ -15634,14 +15688,6 @@ if (strTaskMenuLabelTemp = "TaskMenuPin")
 }
 else ; TaskMenuMarkDone
 {
-	; ask confirmation before marking the task as done
-	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTaskMarkDonePrompt"], oTaskItem.AA.strFavoriteName)
-	IfMsgBox, No
-	{
-		oTaskItem := ""
-		return
-	}
-
 	oTaskItem.AA.strTaskStatus := "Done"
 	oTaskItem.AA.strTaskEndDate := GetTaskEndDate("Done", oTaskItem.AA.strTaskEndDate) ; now if no end date yet
 }
@@ -15668,6 +15714,7 @@ oTaskParentMenu := ""
 strTaskMenuInGuiTemp := ""
 intTaskGuiStyleTemp := ""
 strTaskMenuLabelTemp := ""
+blnTaskPinLocalTemp := ""
 
 return
 ;------------------------------------------------------------
@@ -19115,6 +19162,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" and ";" refused in GuiAddFavoriteSaveValidate
 			o_EditedFavorite.AA.strTaskEndDate := g_strNewTaskEndDate ; set or cleared by TaskStatusChanged
 			o_EditedFavorite.AA.blnTaskLaunchAll := f_blnTaskLaunchAll
+			o_EditedFavorite.AA.blnTaskNoMarkDone := (f_blnTaskMarkDone ? 0 : 1)
 			o_EditedFavorite.AA.blnTaskPinned := f_blnTaskPinned
 			if (f_blnTaskPinned)
 				g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
@@ -20685,8 +20733,16 @@ if (A_GuiEvent = "DoubleClick")
 			; SelectShortcut returns the new shortcut, "None" if no shortcut or empty string if cancelled
 			if !StrLen(g_strNewFavoriteShortcut)
 				g_strNewFavoriteShortcut := o_EditedFavorite.AA.strFavoriteShortcut
-			
-			Gosub, UpdateFavoriteObjectSaveShortcutList ; updates o_EditedFavorite.AA.strFavoriteShortcut with g_strNewFavoriteShortcut and enable Settings save/Cancel buttons
+
+			if (o_EditedFavorite.AA.strFavoriteShortcut . "" <> g_strNewFavoriteShortcut . "") ; if changed (as in UpdateFavoriteObjectSaveShortcutList), reserve the shared menu (if any)
+				and (HasShortcut(o_EditedFavorite.AA.strFavoriteShortcut) or HasShortcut(g_strNewFavoriteShortcut))
+				and !ReserveExternalMenuOfItem(o_EditedFavorite, 2, blnHotkeysManageMenuReloaded)
+			{
+				if (blnHotkeysManageMenuReloaded) ; shared menu reloaded, update the list
+					Gosub, HotkeysManageListLoad
+			}
+			else
+				Gosub, UpdateFavoriteObjectSaveShortcutList ; updates o_EditedFavorite.AA.strFavoriteShortcut with g_strNewFavoriteShortcut and enable Settings save/Cancel buttons
 		}
 	else ; Hotstring
 	{
@@ -20698,12 +20754,20 @@ if (A_GuiEvent = "DoubleClick")
 		; SelectHotstring returns the new hotstring (AHK format ":options:trigger"), empty string if no trigger
 		if (blnEscaped)
 			g_strNewFavoriteHotstring := strTempFavoriteHotstring
-		
-		Gosub, UpdateFavoriteObjectSaveHotstringList ; updates o_EditedFavorite.AA.strFavoriteHotstring with g_strNewFavoriteHotstring and enable Settings save/Cancel buttons
+
+		if !(o_EditedFavorite.AA.strFavoriteHotstring == g_strNewFavoriteHotstring) ; if changed (case-sensitive), reserve the shared menu (if any)
+			and !ReserveExternalMenuOfItem(o_EditedFavorite, 2, blnHotkeysManageMenuReloaded)
+		{
+			if (blnHotkeysManageMenuReloaded) ; shared menu reloaded, update the list
+				Gosub, HotkeysManageListLoad
+		}
+		else
+			Gosub, UpdateFavoriteObjectSaveHotstringList ; updates o_EditedFavorite.AA.strFavoriteHotstring with g_strNewFavoriteHotstring and enable Settings save/Cancel buttons
 	}
 }
 
 HotkeysManageListEventsCleanup:
+blnHotkeysManageMenuReloaded := ""
 intActiveTab := ""
 intItemPosition := ""
 strHotkeyType := ""
@@ -21072,12 +21136,17 @@ saTasksManageSelected := TasksManageGetSelected()
 intTasksManageNbSelected := saTasksManageSelected.Length()
 
 blnTasksManageReadOnly := false
+blnTasksManagePinReadOnly := false ; pinned state of tasks in collaborative or centralized shared menus is saved in the user's settings file, can be changed if read-only
 blnTasksManageActive := false
 intTasksManageNbPinned := 0
 for intIndex, oTasksManageTask in saTasksManageSelected
 {
 	if TaskIsInReadOnlyMenu(oTasksManageTask)
+	{
 		blnTasksManageReadOnly := true
+		if !StrLen(TaskPinnedLocalKey(oTasksManageTask))
+			blnTasksManagePinReadOnly := true
+	}
 	if !InStr("|Done|Abandoned|", "|" . oTasksManageTask.AA.strTaskStatus . "|")
 		blnTasksManageActive := true
 	if (oTasksManageTask.AA.blnTaskPinned)
@@ -21088,7 +21157,7 @@ blnTasksManageOne := (intTasksManageNbSelected = 1)
 GuiControl, % "2:Enable" . blnTasksManageOne, f_btnTasksManageEdit
 GuiControl, % "2:Enable" . blnTasksManageOne, f_btnTasksManageItems
 GuiControl, % "2:Enable" . (blnTasksManageActive and !blnTasksManageReadOnly), f_btnTasksManageDone
-GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageReadOnly
+GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManagePinReadOnly
 	and (intTasksManageNbPinned = 0 or intTasksManageNbPinned = intTasksManageNbSelected)), f_btnTasksManagePin
 GuiControl, 2:, f_btnTasksManagePin
 	, % o_L[(intTasksManageNbSelected > 0 and intTasksManageNbPinned = intTasksManageNbSelected) ? "DialogTasksManageButtonUnpin" : "DialogTasksManageButtonPin"]
@@ -21099,6 +21168,7 @@ GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageRead
 saTasksManageSelected := ""
 intTasksManageNbSelected := ""
 blnTasksManageReadOnly := ""
+blnTasksManagePinReadOnly := ""
 blnTasksManageActive := ""
 intTasksManageNbPinned := ""
 blnTasksManageOne := ""
@@ -21172,6 +21242,7 @@ Gui, 2:Default
 Gui, 2:ListView, f_lvTasksManageList
 strTasksManageLabel := A_ThisLabel ; A_ThisLabel is changed by Gosub below
 saTasksManageSelected := TasksManageGetSelected()
+g_blnManageTasksMenuReloaded := false ; set by TasksManageCanChange if a shared menu is reloaded, then stop changing tasks (obsolete objects) and reload the list
 
 if (strTasksManageLabel = "TasksManageMarkDone")
 {
@@ -21193,12 +21264,16 @@ if (strTasksManageLabel = "TasksManageMarkDone")
 		return
 	}
 	for intIndex, oTasksManageTask in saTasksManageToChange
+	{
 		if TasksManageCanChange(oTasksManageTask)
 		{
 			oTasksManageTask.AA.strTaskStatus := "Done"
 			oTasksManageTask.AA.strTaskEndDate := GetTaskEndDate("Done", oTasksManageTask.AA.strTaskEndDate) ; now if no end date yet
 			blnTasksManageChanged := true
 		}
+		else if (g_blnManageTasksMenuReloaded)
+			break
+	}
 }
 else if (strTasksManageLabel = "TasksManagePin")
 {
@@ -21209,11 +21284,16 @@ else if (strTasksManageLabel = "TasksManagePin")
 	}
 	blnTasksManagePin := !(saTasksManageSelected[1].AA.blnTaskPinned) ; button is enabled only if all selected tasks have the same pinned state
 	for intIndex, oTasksManageTask in saTasksManageSelected
-		if TasksManageCanChange(oTasksManageTask)
+	{
+		; in collaborative or centralized shared menus, the pinned state is saved in the user's settings file (no need to reserve the shared menu)
+		if StrLen(TaskPinnedLocalKey(oTasksManageTask)) or TasksManageCanChange(oTasksManageTask)
 		{
 			oTasksManageTask.AA.blnTaskPinned := (blnTasksManagePin ? 1 : 0)
 			blnTasksManageChanged := true
 		}
+		else if (g_blnManageTasksMenuReloaded)
+			break
+	}
 	if (blnTasksManagePin and blnTasksManageChanged)
 		g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
 }
@@ -21235,8 +21315,13 @@ else ; TasksManageRemove
 	for intIndex, oTasksManageTask in saTasksManageSelected
 	{
 		if TasksManageIsInRemovedContainer(oTasksManageTask) ; already removed with a selected parent task
-			or !TasksManageCanChange(oTasksManageTask)
 			continue
+		if !TasksManageCanChange(oTasksManageTask)
+		{
+			if (g_blnManageTasksMenuReloaded)
+				break
+			continue
+		}
 
 		; remove the task's shortcut (as in GuiRemoveFavorite)
 		o_EditedFavorite := oTasksManageTask
@@ -21529,14 +21614,44 @@ TaskIsInReadOnlyMenu(oTask)
 ;------------------------------------------------------------
 TasksManageCanChange(oTask)
 ; return true if the task can be changed; if it is in a shared menu, reserve this menu and flag it to be saved (as when changing a favorite in the Customize window)
+; if the shared menu was reloaded when reserved, the tasks objects in g_saManageTasks are obsolete:
+; return false and set g_blnManageTasksMenuReloaded (callers stop changing tasks and reload the list)
 ;------------------------------------------------------------
 {
-	if oTask.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
+	blnCanChange := ReserveExternalMenuOfItem(oTask, 2, blnReloaded)
+	if (blnReloaded)
+		g_blnManageTasksMenuReloaded := true
+	return blnCanChange
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+ReserveExternalMenuOfItem(oItem, varOwner, ByRef blnReloaded)
+; used by Manage dialog boxes (Tasks, Icons, Shortcuts/Hotstrings) before changing an item object
+; if the item is in a shared menu, reserve this menu and flag it to be saved; return true if the item can be changed
+; if the shared menu was modified by another user since it was loaded, it is reloaded when reserved: the objects of this menu
+; kept by the caller are obsolete, display a message (owned by varOwner), set blnReloaded to true and return false (caller must reload its list)
+;------------------------------------------------------------
+{
+	blnReloaded := false
+	if !oItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
+		return true
+
+	strLoadedBefore := oExternalMenu.AA.strMenuExternalLastModifiedWhenLoaded
+	blnInGui := (oExternalMenu.AA.strMenuPath = o_MenuInGui.AA.strMenuPath) ; if in gui, ExternalMenuAvailableForLock displays the error message
+	blnAvailable := oExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
+	if (oExternalMenu.AA.strMenuExternalLastModifiedWhenLoaded <> strLoadedBefore) ; menu reloaded
 	{
-		if !oExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
-			return false
-		oExternalMenu.AA.blnNeedSave := true
+		if !(blnInGui)
+			Oops(varOwner, o_L["OopsErrorIniFileModified"])
+		blnReloaded := true
+		return false
 	}
+	if !(blnAvailable)
+		return false
+
+	oExternalMenu.AA.blnNeedSave := true
 	return true
 }
 ;------------------------------------------------------------
@@ -21555,6 +21670,96 @@ TasksManageIsInRemovedContainer(oTask)
 		oContainer := oContainer.AA.oParentMenu
 	}
 	return false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TaskPinnedLocalKey(oTask)
+; in collaborative (2) or centralized (3) shared menus, the pinned state of tasks is specific to each user and saved in the user's settings file
+; (section [TasksPinned]) instead of the shared settings file; return the key identifying the task in this section, or empty if the task
+; is not in a collaborative or centralized shared menu; the key is "shared settings file path|task path in the shared menu"
+;------------------------------------------------------------
+{
+	if !oTask.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu) or (oExternalMenu.AA.intMenuExternalType < 2)
+		return ""
+
+	return oExternalMenu.AA.strMenuExternalSettingsPath . "|"
+		. SubStr(oTask.AA.oParentMenu.AA.strMenuPath . g_strMenuPathSeparatorWithSpaces . oTask.AA.strFavoriteName, StrLen(oExternalMenu.AA.strMenuPath) + 1)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalLoad()
+; load the keys of tasks pinned by this user in collaborative or centralized shared menus (see TaskPinnedLocalKey) from the [TasksPinned] section
+; of the user's settings file in g_aaTasksPinnedLocal (used when loading tasks)
+;------------------------------------------------------------
+{
+	g_aaTasksPinnedLocal := Object()
+	Loop
+	{
+		strKey := o_Settings.ReadIniValue("Pinned" . A_Index, " ", "TasksPinned", o_Settings.strIniFile) ; empty if not found
+		if !StrLen(strKey)
+			break
+		g_aaTasksPinnedLocal[strKey] := 1
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalSave()
+; update g_aaTasksPinnedLocal with the pinned state of the loaded tasks in collaborative or centralized shared menus and,
+; if changed, save it to the [TasksPinned] section of the user's settings file (keys of tasks in shared menus not loaded are kept)
+;------------------------------------------------------------
+{
+	strBefore := TasksPinnedLocalList()
+	TasksPinnedLocalUpdate(o_MainMenu)
+	strAfter := TasksPinnedLocalList()
+	if (strAfter == strBefore)
+		return
+
+	IniDelete, % o_Settings.strIniFile, TasksPinned
+	Loop, Parse, strAfter, `n
+		if StrLen(A_LoopField)
+			IniWrite, %A_LoopField%, % o_Settings.strIniFile, TasksPinned, % "Pinned" . A_Index
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalUpdate(oContainer)
+; update g_aaTasksPinnedLocal with the pinned state of tasks in collaborative or centralized shared menus under oContainer (recursive)
+;------------------------------------------------------------
+{
+	for intKey, oItem in oContainer.SA
+	{
+		if (oItem.AA.strFavoriteType = "Task")
+		{
+			strKey := TaskPinnedLocalKey(oItem)
+			if StrLen(strKey)
+				if (oItem.AA.blnTaskPinned)
+					g_aaTasksPinnedLocal[strKey] := 1
+				else
+					g_aaTasksPinnedLocal.Delete(strKey)
+		}
+		if InStrFavoriteType("Menu|External|Task", oItem.AA.strFavoriteType)
+			TasksPinnedLocalUpdate(oItem.AA.oSubMenu) ; RECURSIVE
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksPinnedLocalList()
+; return the keys in g_aaTasksPinnedLocal, one per line
+;------------------------------------------------------------
+{
+	strList := ""
+	for strKey in g_aaTasksPinnedLocal
+		strList .= strKey . "`n"
+	return strList
 }
 ;------------------------------------------------------------
 
@@ -21657,6 +21862,7 @@ return
 LoadIconsManageList:
 LoadIconsManageListPrev:
 LoadIconsManageListNext:
+LoadIconsManageListRefresh: ; keep the current page (after g_saManageIcons was reloaded)
 ;------------------------------------------------------------
 
 intIconsManageListWinID := WinExist("A")
@@ -21666,6 +21872,8 @@ if (A_ThisLabel = "LoadIconsManageListNext")
 	g_intIconsManageStartingRow += g_intIconsManageRows
 else if (A_ThisLabel = "LoadIconsManageListPrev")
 	g_intIconsManageStartingRow -= g_intIconsManageRows
+else if (A_ThisLabel = "LoadIconsManageListRefresh")
+	g_intIconsManageStartingRow := (g_intIconsManageStartingRow <= g_saManageIcons.MaxIndex() ? g_intIconsManageStartingRow : 1)
 else ; LoadIconsManageList
 	g_intIconsManageStartingRow := 1
 
@@ -21747,15 +21955,24 @@ GuiControl, 2:Move, f_picIconCurrent%intIconRow%, % "w" . SI_intIconSize . " h" 
 
 if (g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource <> strIconResource)
 {
-	if g_saManageIcons[intManageIconsIndex].AA.oParentMenu.FavoriteIsUnderExternalMenu(o_ExternalMenu)
-		if !o_ExternalMenu.ExternalMenuAvailableForLock()
-			; this favorite could not be edited because it is in an external menu locked by another user,
-			; or because external settings file is in a read-only folder, or because external files was modified 
-			; by another user since it was loaded in QAP by this user
-			goto, IconsManagePickIconDialogCleanup
-		else ; flag that this external menu needs to be saved
-			o_ExternalMenu.AA.blnNeedSave := true ; fix add .AA ?
-	; else continue
+	; if the favorite is in a shared menu, reserve it and flag it to be saved; the favorite cannot be changed if this menu is reserved by another user
+	; or if its settings file is read-only; if the menu was modified by another user since it was loaded, it is reloaded and the list must be reloaded
+	if !ReserveExternalMenuOfItem(g_saManageIcons[intManageIconsIndex], 2, blnIconsManageMenuReloaded)
+	{
+		if (blnIconsManageMenuReloaded)
+		{
+			g_saManageIcons := Object()
+			o_MainMenu.LoadMenuIconsManage()
+			Gosub, LoadIconsManageListRefresh
+		}
+		else ; restore the current icon
+		{
+			ParseIconResource(g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource, strInconFile, intIconIndex)
+			GuiControl, 2:, f_picIconCurrent%intIconRow%, % "*icon" . intIconIndex . " " . strInconFile
+			GuiControl, 2:Move, f_picIconCurrent%intIconRow%, % "w" . SI_intIconSize . " h" . SI_intIconSize
+		}
+		goto, IconsManagePickIconDialogCleanup
+	}
 
 	; save new icon in item
 	g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource := strIconResource
@@ -21765,9 +21982,12 @@ if (g_saManageIcons[intManageIconsIndex].AA.strFavoriteIconResource <> strIconRe
 
 IconsManagePickIconDialogCleanup:
 intIconRow := ""
+intManageIconsIndex := ""
 strIconResource := ""
-objExternalMenu := ""
 strTempNewIconResource := ""
+strInconFile := ""
+intIconIndex := ""
+blnIconsManageMenuReloaded := ""
 
 return
 ;------------------------------------------------------------
@@ -21888,6 +22108,7 @@ if (g_blnReplaceSpecialFolderLocationBackup)
 SetCursor(true, "wait") ; set wait cursor during saving, was ToolTip, % o_L["ToolTipSaving"]
 Diag(A_ThisLabel, "Start Root", "START")
 o_MainMenu.SaveFavoritesToIniFile()
+TasksPinnedLocalSave() ; pinned state of tasks in collaborative or centralized shared menus
 Diag(A_ThisLabel, "Start Root", "STOP-SHOW")
 SetCursor(false) ; reset cursor after refresh
 
@@ -27499,7 +27720,7 @@ else
 	oQuickLaunchResult := new Container("Menu", "Quick Launch", , , , , true, true) ; init o_MainMenu that replace g_objMainMenu, object of menu structure entry point
 	oQuickLaunchResult.AA.blnFavoritesListFilterExtended := o_Settings.SettingsWindow.blnQuickLaunchExtended.IniValue
 	; Diag(A_ThisLabel, "START", "Main menu")
-	o_MainMenu.LoadSearchResult(f_strQuickLaunch, oQuickLaunchResult) ; populate search result object starting at Main menu
+	o_MainMenu.LoadSearchResult(f_strQuickLaunch, oQuickLaunchResult, true) ; populate search result object starting at Main menu, skipping items not shown in menus
 	if (o_Settings.SettingsWindow.blnQuickLaunchRecentsFrequents.IniValue)
 		loop, parse, % "Recent|Frequent", |
 			loop, parse, % "Menu" . A_LoopField . "Files|" . "Menu" . A_LoopField . "Folders", |
@@ -35384,6 +35605,7 @@ class Container
 			this.AA.strMenuExternalLastModifiedWhenLoaded := strLastModified
 			this.AA.strMenuExternalLastModifiedNow := strLastModified
 			this.AA.strMenuExternalLastModifiedFromNetworkOrCoud := blnLastModifiedFromNetworkOrCoud
+			this.AA.intMenuExternalType := o_Settings.ReadIniValue("MenuType", 1, "Global", this.AA.strMenuExternalSettingsPath) ; 1 Personal (default), 2 Collaborative or 3 Centralized (used by TaskPinnedLocalKey)
 			
 			; if this menu is already locked by this user (because something unexpected happened and the lock was not released previously), unlock it immediately
 			strMenuExternalReservedBy := o_Settings.ReadIniValue("MenuReservedBy", " ", "Global", this.AA.strMenuExternalSettingsPath)
@@ -35500,16 +35722,20 @@ class Container
 	;---------------------------------------------------------
 	
 	;------------------------------------------------------------
-	LoadSearchResult(strSearchString, ByRef oSearchResultContainer)
+	LoadSearchResult(strSearchString, ByRef oSearchResultContainer, blnMenuRulesOnly := false)
 	; return ByRef a container object with items in the search result for Customize search and Quick Launch
+	; with blnMenuRulesOnly (Quick Launch), skip items not shown in menus (disabled items and hidden completed tasks) and their content
 	;------------------------------------------------------------
 	{
 		;  when searching for Quick Search and when Recent items are included, exclude Customize search result container to avoid duplicates
 		if (this.AA.strMenuType = "Search")
 			return
-		
+
 		for intKey, oItem in this.SA
 		{
+			if (blnMenuRulesOnly and (oItem.AA.intFavoriteDisabled = 1 or oItem.IsCompletedTaskHidden()))
+				continue
+
 			strSearchIn := oItem.AA.strFavoriteName . " " . StrReplace(oItem.AA.strFavoriteName, "&", , , 1) ; search with or without the 1st ampersand
 			if (oSearchResultContainer.AA.blnFavoritesListFilterExtended)
 			{
@@ -35544,7 +35770,7 @@ class Container
 			}
 			
 			if (oItem.IsContainer() or oItem.AA.intFavoriteFolderLiveLevels)
-				oItem.AA.oSubMenu.LoadSearchResult(strSearchString, oSearchResultContainer) ; RECURSIVE
+				oItem.AA.oSubMenu.LoadSearchResult(strSearchString, oSearchResultContainer, blnMenuRulesOnly) ; RECURSIVE
 		}
 		
 		return oSearchResult
@@ -36318,7 +36544,8 @@ class Container
 			oTaskItem := this.GetContainerItem()
 			if IsObject(oTaskItem) and (oTaskItem.AA.blnTaskLaunchAll) ; option in the Task Options tab
 				this.AddMenuIcon(o_L["MenuLaunchAllItems"], "TaskMenuLaunchAll", "iconGroup", (this.ContainerCount() > 0)) ; disabled if task is empty
-			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
+			if !(IsObject(oTaskItem) and oTaskItem.AA.blnTaskNoMarkDone) ; option in the Task Options tab
+				this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
 			this.AddMenuIcon((IsObject(oTaskItem) and oTaskItem.AA.blnTaskPinned ? o_L["MenuTaskMenuUnpin"] : o_L["MenuTaskMenuPin"])
 				, "TaskMenuPin", "iconTask")
@@ -36852,11 +37079,13 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
-			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned
+			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned;no mark as done
 			; "|" and ";" are refused in category, other values never contain them
 			strIniLine .= (oItem.AA.strFavoriteType = "Task"
 				? oItem.AA.strTaskStartDate . ";" . oItem.AA.strTaskDueDate . ";" . oItem.AA.strTaskStatus
-					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll . ";" . oItem.AA.blnTaskPinned
+					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll
+					. ";" . (StrLen(TaskPinnedLocalKey(oItem)) ? "" : oItem.AA.blnTaskPinned) ; in collaborative or centralized shared menus, pinned state saved in the user's settings file
+					. ";" . oItem.AA.blnTaskNoMarkDone
 				: "") . "|" ; 39
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
@@ -36890,9 +37119,9 @@ class Container
 					Sleep, 20 ; for safety
 					o_Settings.RenameIniSection(s_strIniFile, "Favorites-New", "Favorites")
 					strIniDateTimeAfter := ExternalMenuGetModifiedDateTime(s_strIniFile)
-					oItem.AA.oSubMenu.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
-					oItem.AA.oSubMenu.strMenuExternalLastModifiedNow := strIniDateTimeAfter
-					oItem.AA.oSubMenu.blnNeedSave := false
+					oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
+					oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedNow := strIniDateTimeAfter
+					oItem.AA.oSubMenu.AA.blnNeedSave := false
 					IniWrite, %strIniDateTimeAfter%, %s_strIniFile%, Global, LastModified
 					
 					s_strIniFile := strPreviousIniFile
@@ -37082,8 +37311,7 @@ class Container
 		if (aaItem.intFavoriteDisabled = 1)
 			return "Skip"
 
-		if (aaItem.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
-			and (aaItem.strTaskStatus = "Done" or aaItem.strTaskStatus = "Abandoned"))
+		if oItem.IsCompletedTaskHidden()
 		{
 			blnHiddenTaskSkipped := true ; to avoid consecutive separators around the skipped task
 			return "Skip"
@@ -37559,7 +37787,7 @@ class Container
 			this.InsertItemValue("strAdaptiveMenuConditions", UnEscapePipes(saFavorite[38])) ; string, list of conditions for an adaptive menu
 			if (saFavorite[1] = "Task")
 			{
-				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned
+				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned;no mark as done
 				; dates in AHK format YYYYMMDDHH24MISS; "|" and ";" are refused in category when editing
 				saTaskProperties := StrSplit(saFavorite[39], ";")
 				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
@@ -37570,6 +37798,10 @@ class Container
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
 				this.InsertItemValue("blnTaskLaunchAll", saTaskProperties[6]) ; boolean, add "Launch all items" to the task menu
 				this.InsertItemValue("blnTaskPinned", saTaskProperties[7]) ; boolean, task pinned at the top of the Main menu
+				strTaskPinnedLocalKey := TaskPinnedLocalKey(this)
+				if StrLen(strTaskPinnedLocalKey) ; in collaborative or centralized shared menus, the pinned state is specific to the user
+					this.AA.blnTaskPinned := (g_aaTasksPinnedLocal.HasKey(strTaskPinnedLocalKey) ? 1 : 0)
+				this.InsertItemValue("blnTaskNoMarkDone", saTaskProperties[8]) ; boolean, remove "Mark as done" from the task menu (empty in tasks saved before this option)
 				if (this.AA.blnTaskPinned)
 					g_blnHasPinnedTasks := true
 			}
@@ -39411,9 +39643,7 @@ class Container
 				strType := o_L["DialogFavoriteFolderLiveType"]
 			else
 				strType := o_Favorites.GetFavoriteTypeObject(this.AA.strFavoriteType).strFavoriteTypeShortName
-			if (this.AA.intFavoriteDisabled = 1)
-				or (this.AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
-					and (this.AA.strTaskStatus = "Done" or this.AA.strTaskStatus = "Abandoned")) ; completed task hidden in menu
+			if (this.AA.intFavoriteDisabled = 1) or this.IsCompletedTaskHidden()
 				strType := BetweenParenthesis(strType)
 			else if (this.AA.intFavoriteDisabled = -1)
 				strType := "[" . strType . "]"
@@ -39421,7 +39651,17 @@ class Container
 			return strType
 		}
 		;---------------------------------------------------------
-		
+
+		;---------------------------------------------------------
+		IsCompletedTaskHidden()
+		; return true if the item is a completed (done or abandoned) task and the option to hide completed tasks in menus is on
+		;---------------------------------------------------------
+		{
+			return (this.AA.strFavoriteType = "Task" and o_Settings.Menu.blnTasksHideCompleted.IniValue
+				and (this.AA.strTaskStatus = "Done" or this.AA.strTaskStatus = "Abandoned"))
+		}
+		;---------------------------------------------------------
+
 		;---------------------------------------------------------
 		GetDefaultIcon4Type(strGuiFavoriteLocation)
 		;---------------------------------------------------------
