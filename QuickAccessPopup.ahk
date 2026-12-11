@@ -34,6 +34,7 @@ HISTORY
 Version BETA: 12.4.9.2 (2026-12-##)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
+- new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
 - new command "Pin to Main menu" in the task menu (and option in the "Task Options" tab) to display the task at the top of the Main menu, followed by a separator; use "Unpin from Main menu" to remove it (pinned tasks are displayed in the order of the menus, with the 📌 prefix, and are not displayed if they are hidden in their own menu)
 - new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it with the "Sort by" dropdown list (due, start or end date, status, name, category or menu order; select the same choice again to reverse the order; tasks without date are at the end)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
@@ -15441,9 +15442,13 @@ Gui, 2:Add, ComboBox, x20 y+5 w300 vf_strTaskCategory, % GetTaskCategoriesList()
 Gui, 2:Font
 GuiControl, 2:Text, f_strTaskCategory, % o_EditedFavorite.AA.strTaskCategory ; set the edit field even if the category is not in the list
 
+; add the "Mark as done" command to the task menu (checked by default, stored as blnTaskNoMarkDone for tasks saved before this option)
+Gui, 2:Add, Checkbox, % "x20 y+20 w500 vf_blnTaskMarkDone " . (o_EditedFavorite.AA.blnTaskNoMarkDone ? "" : "checked")
+	, % o_L["DialogTaskMarkDone"]
+
 ; add the "Launch all items" command to the task menu
-Gui, 2:Add, Checkbox, % "x20 y+20 w500 vf_blnTaskLaunchAll " . (o_EditedFavorite.AA.blnTaskLaunchAll ? "checked" : "")
-	, % L(o_L["DialogTaskLaunchAll"], o_L["MenuLaunchAllItems"])
+Gui, 2:Add, Checkbox, % "x20 y+10 w500 vf_blnTaskLaunchAll " . (o_EditedFavorite.AA.blnTaskLaunchAll ? "checked" : "")
+	, % o_L["DialogTaskLaunchAll"]
 
 ; pin the task at the top of the Main menu
 Gui, 2:Add, Checkbox, % "x20 y+10 w500 vf_blnTaskPinned " . (o_EditedFavorite.AA.blnTaskPinned ? "checked" : "")
@@ -19147,6 +19152,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			o_EditedFavorite.AA.strTaskCategory := Trim(f_strTaskCategory) ; "|" and ";" refused in GuiAddFavoriteSaveValidate
 			o_EditedFavorite.AA.strTaskEndDate := g_strNewTaskEndDate ; set or cleared by TaskStatusChanged
 			o_EditedFavorite.AA.blnTaskLaunchAll := f_blnTaskLaunchAll
+			o_EditedFavorite.AA.blnTaskNoMarkDone := (f_blnTaskMarkDone ? 0 : 1)
 			o_EditedFavorite.AA.blnTaskPinned := f_blnTaskPinned
 			if (f_blnTaskPinned)
 				g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
@@ -36429,7 +36435,8 @@ class Container
 			oTaskItem := this.GetContainerItem()
 			if IsObject(oTaskItem) and (oTaskItem.AA.blnTaskLaunchAll) ; option in the Task Options tab
 				this.AddMenuIcon(o_L["MenuLaunchAllItems"], "TaskMenuLaunchAll", "iconGroup", (this.ContainerCount() > 0)) ; disabled if task is empty
-			this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
+			if !(IsObject(oTaskItem) and oTaskItem.AA.blnTaskNoMarkDone) ; option in the Task Options tab
+				this.AddMenuIcon(o_L["MenuTaskMenuMarkAsDone"], "TaskMenuMarkDone", "iconTaskMenuMarkDone")
 			this.AddMenuIcon(o_L["MenuTaskMenuEditThisTask"], "TaskMenuEditTask", "iconTaskMenuEditTask")
 			this.AddMenuIcon((IsObject(oTaskItem) and oTaskItem.AA.blnTaskPinned ? o_L["MenuTaskMenuUnpin"] : o_L["MenuTaskMenuPin"])
 				, "TaskMenuPin", "iconTask")
@@ -36963,11 +36970,12 @@ class Container
 			strIniLine .= oItem.AA.blnFavoriteAutoExec . "|" ; 36
 			strIniLine .= oItem.AA.blnReopenAfterLaunchingItem . "|" ; 37
 			strIniLine .= EscapePipes(oItem.AA.strAdaptiveMenuConditions) . "|" ; 38
-			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned
+			; 39 task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned;no mark as done
 			; "|" and ";" are refused in category, other values never contain them
 			strIniLine .= (oItem.AA.strFavoriteType = "Task"
 				? oItem.AA.strTaskStartDate . ";" . oItem.AA.strTaskDueDate . ";" . oItem.AA.strTaskStatus
 					. ";" . oItem.AA.strTaskCategory . ";" . oItem.AA.strTaskEndDate . ";" . oItem.AA.blnTaskLaunchAll . ";" . oItem.AA.blnTaskPinned
+					. ";" . oItem.AA.blnTaskNoMarkDone
 				: "") . "|" ; 39
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
@@ -37669,7 +37677,7 @@ class Container
 			this.InsertItemValue("strAdaptiveMenuConditions", UnEscapePipes(saFavorite[38])) ; string, list of conditions for an adaptive menu
 			if (saFavorite[1] = "Task")
 			{
-				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned
+				; task properties sub-values separated by ";" (fixed order, future values added at the end): start date;due date;status;category;end date;launch all;pinned;no mark as done
 				; dates in AHK format YYYYMMDDHH24MISS; "|" and ";" are refused in category when editing
 				saTaskProperties := StrSplit(saFavorite[39], ";")
 				this.InsertItemValue("strTaskStartDate", saTaskProperties[1])
@@ -37680,6 +37688,7 @@ class Container
 				this.InsertItemValue("strTaskEndDate", saTaskProperties[5])
 				this.InsertItemValue("blnTaskLaunchAll", saTaskProperties[6]) ; boolean, add "Launch all items" to the task menu
 				this.InsertItemValue("blnTaskPinned", saTaskProperties[7]) ; boolean, task pinned at the top of the Main menu
+				this.InsertItemValue("blnTaskNoMarkDone", saTaskProperties[8]) ; boolean, remove "Mark as done" from the task menu (empty in tasks saved before this option)
 				if (this.AA.blnTaskPinned)
 					g_blnHasPinnedTasks := true
 			}
