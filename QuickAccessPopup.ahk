@@ -38,6 +38,7 @@ Version BETA: 12.4.9.2 (2026-12-##)
 - new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it with the "Sort by" dropdown list (due, start or end date, status, name, category or menu order; select the same choice again to reverse the order; tasks without date are at the end)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
+- fix: in a shared menu, the "✓ Mark as done" and "Pin to Main menu" commands of the task menu were not saved; these commands now reserve the shared menu (refused if it is reserved by another user) and save the change
 
 Version BETA: 12.4.9.1 (2026-12-06)
  
@@ -15626,6 +15627,42 @@ while IsObject(oTaskParentMenu)
 	oTaskParentMenu := oTaskParentMenu.AA.oParentMenu
 }
 
+; ask confirmation before marking the task as done (before reserving the shared menu, if any)
+if (strTaskMenuLabelTemp = "TaskMenuMarkDone")
+{
+	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTaskMarkDonePrompt"], oTaskItem.AA.strFavoriteName)
+	IfMsgBox, No
+	{
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		return
+	}
+}
+
+; if the task is in a shared menu, reserve this menu (refused if reserved by another user) and flag it to be saved (as in TasksManageCanChange)
+if oTaskItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oTaskExternalMenu)
+{
+	if !oTaskExternalMenu.ExternalMenuAvailableForLock(true) ; true to lock it for me, error message displayed if not available
+	{
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		oTaskExternalMenu := ""
+		return
+	}
+	oTaskExternalMenu.AA.blnNeedSave := true
+
+	; the shared menu is reloaded by ExternalMenuAvailableForLock if it was changed by another user since it was loaded, get the task item again
+	oTaskItem := (o_Containers.AA.HasKey(A_ThisMenu) ? o_Containers.AA[A_ThisMenu].GetContainerItem() : "")
+	if !IsObject(oTaskItem) or (oTaskItem.AA.strFavoriteType <> "Task") ; task removed by another user
+	{
+		oTaskItem := ""
+		oTaskParentMenu := ""
+		oTaskExternalMenu := ""
+		return
+	}
+}
+oTaskExternalMenu := ""
+
 if (strTaskMenuLabelTemp = "TaskMenuPin")
 {
 	oTaskItem.AA.blnTaskPinned := !(oTaskItem.AA.blnTaskPinned)
@@ -15634,14 +15671,6 @@ if (strTaskMenuLabelTemp = "TaskMenuPin")
 }
 else ; TaskMenuMarkDone
 {
-	; ask confirmation before marking the task as done
-	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTaskMarkDonePrompt"], oTaskItem.AA.strFavoriteName)
-	IfMsgBox, No
-	{
-		oTaskItem := ""
-		return
-	}
-
 	oTaskItem.AA.strTaskStatus := "Done"
 	oTaskItem.AA.strTaskEndDate := GetTaskEndDate("Done", oTaskItem.AA.strTaskEndDate) ; now if no end date yet
 }
@@ -36892,7 +36921,7 @@ class Container
 					strIniDateTimeAfter := ExternalMenuGetModifiedDateTime(s_strIniFile)
 					oItem.AA.oSubMenu.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
 					oItem.AA.oSubMenu.strMenuExternalLastModifiedNow := strIniDateTimeAfter
-					oItem.AA.oSubMenu.blnNeedSave := false
+					oItem.AA.oSubMenu.AA.blnNeedSave := false
 					IniWrite, %strIniDateTimeAfter%, %s_strIniFile%, Global, LastModified
 					
 					s_strIniFile := strPreviousIniFile
