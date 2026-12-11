@@ -32,22 +32,20 @@ HISTORY
 =======
 
 Version BETA: 12.4.9.3 (2026-12-11)
- 
 - new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
 - in collaborative or centralized shared menus, pinned tasks are specific to each user: the pinned state is saved in the user's settings file (section "[TasksPinned]") instead of the shared settings file, pinning does not reserve the shared menu and is allowed in read-only shared menus (if a task is renamed or moved in the shared menu, it must be pinned again)
 - fix: in a shared menu, the "✓ Mark as done" and "Pin to Main menu" commands of the task menu were not saved; these commands now reserve the shared menu (refused if it is reserved by another user) and save the change
 - fix: in a shared menu, changes made in the "Manage Shortcuts/Hotstrings" dialog box were not saved; changes made in the "Manage tasks", "Manage Icons" and "Manage Shortcuts/Hotstrings" dialog boxes now reserve the shared menu (refused if it is reserved by another user); if the shared menu was modified by another user since it was loaded, it is refreshed, the change is cancelled and the list is reloaded
 - fix: Quick Launch now follows the menu display rules and no longer shows disabled favorites, completed tasks hidden in menus (option "Hide completed tasks in menus") or their content
-
-Version BETA: 12.4.9.2 (2026-12-09)
  
+Version BETA: 12.4.9.2 (2026-12-09)
 - ask for confirmation before marking a task as done with the "✓ Mark as done" command of the task menu
 - new option in the "Task Options" tab to add the "Launch all items" command to the task menu, launching all the task's items as for a group (submenus, separators and dynamic menus are skipped; groups in the task are launched with their own options)
 - new command "Pin to Main menu" in the task menu (and option in the "Task Options" tab) to display the task at the top of the Main menu, followed by a separator; use "Unpin from Main menu" to remove it (pinned tasks are displayed in the order of the menus, with the 📌 prefix, and are not displayed if they are hidden in their own menu)
 - new "Manage tasks" dialog box (in the "Tools" menu and as the "Manage tasks" QAP feature) giving a global view of the tasks in all menus, with their status icon, name, category, start, due and end dates, menu, pinned flag and number of items; filter the list by status, category or name and sort it with the "Sort by" dropdown list (due, start or end date, status, name, category or menu order; select the same choice again to reverse the order; tasks without date are at the end)
 - in the "Manage tasks" dialog box, select one or more tasks and use the buttons to edit the task or its items, mark tasks as done, pin or unpin them, launch all the task's items, show the task's menu or remove tasks; when one task is selected, these commands are also available in the list's context menu (right-click); changes are saved (or cancelled) in the Customize window after closing the dialog box
 - the "Edit this task" command of the task menu and the "Edit" button of the "Manage tasks" dialog box open the task's edit dialog box on the "Task Options" tab
-
+ 
 Version BETA: 12.4.9.1 (2026-12-06)
  
 New favorite type "Task"
