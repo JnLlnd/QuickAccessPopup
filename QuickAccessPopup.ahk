@@ -31,6 +31,9 @@ limitations under the License.
 HISTORY
 =======
 
+Version BETA: 12.4.9.4 (2026-12-11)
+- fix: when a QAP feature like "Add Favorite - ..." or "Customize this menu" was selected in the menu shown with the "Container In Gui" button of the Customize window, the Customize window opened a copy of the menu instead of the menu itself, the current menu was not selected in the "Submenu parent menu" list and the menu navigation arrows were lost
+ 
 Version BETA: 12.4.9.3 (2026-12-11)
 - new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
 - in collaborative or centralized shared menus, pinned tasks are specific to each user: the pinned state is saved in the user's settings file (section "[TasksPinned]") instead of the shared settings file, pinning does not reserve the shared menu and is allowed in read-only shared menus (if a task is renamed or moved in the shared menu, it must be pinned again)
@@ -5906,7 +5909,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.4.9.3
+;@Ahk2Exe-SetVersion 12.4.9.4
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -5975,7 +5978,7 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.4.9.3" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentVersion := "12.4.9.4" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
 global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
