@@ -31,8 +31,9 @@ limitations under the License.
 HISTORY
 =======
 
-Version BETA: 12.4.9.4 (2026-12-11)
+Version BETA: 12.4.9.4 (2026-12-##)
 - fix: when a QAP feature like "Add Favorite - ..." or "Customize this menu" was selected in the menu shown with the "Container In Gui" button of the Customize window, the Customize window opened a copy of the menu instead of the menu itself, the current menu was not selected in the "Submenu parent menu" list and the menu navigation arrows were lost
+- fix: changes to the values of the "Shared menu" tab (menu type, menu name, users with write access, message, network or cloud location) of an existing shared menu were not saved when editing the shared menu favorite; they are now saved if they were changed (refused if the shared menu is reserved by another user); when the type changes between Personal and Collaborative/Centralized, tasks in this shared menu may have to be pinned again
  
 Version BETA: 12.4.9.3 (2026-12-11)
 - new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
@@ -19089,26 +19090,62 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		; if external settings file is not read-only, write [Global] values to external settings file
 		if !ExternalMenuIsReadOnly(o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath)
 		{
-			if !(g_blnExternalLocationChanged) and (strThisLabel = "GuiAddFavoriteSave") ; only if external menu created with dialog box
+			strExternalSettingsPath := o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath
+			blnExternalGlobalSave := false
+			; save [Global] values only if they were loaded in the Shared menu tab for this file (not if the location was changed
+			; without opening this tab), and only from the Add or Edit dialog box (other save commands have no Shared menu tab
+			; and their empty values would change the menu type to Centralized without users having write access)
+			if !(g_blnExternalLocationChanged)
+				if (strThisLabel = "GuiAddFavoriteSave") ; external menu created with dialog box (menu type validated in GuiAddFavoriteSaveValidate)
+					blnExternalGlobalSave := true
+				else if (strThisLabel = "GuiEditFavoriteSave") ; external menu edited with dialog box
+					blnExternalGlobalSave := ExternalMenuGlobalValuesChanged(strExternalSettingsPath)
+
+			if (blnExternalGlobalSave and strThisLabel = "GuiEditFavoriteSave")
+			{
+				intMenuExternalTypeBefore := o_Settings.ReadIniValue("MenuType", 1, "Global", strExternalSettingsPath) ; 1 Personal (default)
+				; do not change the values if the shared menu is reserved by another user (Oops message shown by ExternalMenuAvailableForLock)
+				if !o_EditedFavorite.AA.oSubMenu.ExternalMenuAvailableForLock()
+				{
+					gosub, GuiAddFavoriteSaveCleanup
+					return
+				}
+			}
+
+			if (blnExternalGlobalSave)
 			{
 				intMenuExternalType := (f_radExternalMenuType1 ? 1 : (f_radExternalMenuType2 ? 2 : 3))
-				IniWrite, %intMenuExternalType%, % o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath, Global, MenuType
-				IniWrite, %f_strExternalMenuName%, % o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath, Global, MenuName
-				IniWrite, %f_strExternalWriteAccessUsers%, % o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath, Global, WriteAccessUsers
-				IniWrite, %f_strExternalWriteAccessMessage%, % o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath, Global, WriteAccessMessage
+				IniWrite, %intMenuExternalType%, %strExternalSettingsPath%, Global, MenuType
+				IniWrite, %f_strExternalMenuName%, %strExternalSettingsPath%, Global, MenuName
+				IniWrite, %f_strExternalWriteAccessUsers%, %strExternalSettingsPath%, Global, WriteAccessUsers
+				IniWrite, %f_strExternalWriteAccessMessage%, %strExternalSettingsPath%, Global, WriteAccessMessage
 				; update last modified value in ini file because values requiring update by other users were changed
-				IniWrite, % (f_radExternalSourceCloud = 1), % o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath, Global, LastModifiedFromSystem
-				strLastModified := ExternalMenuGetModifiedDateTime(o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath)
-				IniWrite, %strLastModified%, % o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath, Global, LastModified
+				IniWrite, % (f_radExternalSourceCloud = 1), %strExternalSettingsPath%, Global, LastModifiedFromSystem
+				strLastModified := ExternalMenuGetModifiedDateTime(strExternalSettingsPath)
+				IniWrite, %strLastModified%, %strExternalSettingsPath%, Global, LastModified
+
+				if (strThisLabel = "GuiEditFavoriteSave") and ((intMenuExternalTypeBefore = 1) <> (intMenuExternalType = 1))
+				{
+					; menu type changed from Personal to Collaborative/Centralized, or the reverse: if the menu is reserved by this user,
+					; keep the reservation in the format of the new type ("computer (user)" for Personal, "user (computer)" for others)
+					strMenuExternalReservedBy := o_Settings.ReadIniValue("MenuReservedBy", " ", "Global", strExternalSettingsPath) ; empty if not found
+					if (strMenuExternalReservedBy = A_ComputerName . " (" . A_UserName . ")" or strMenuExternalReservedBy = A_UserName . " (" . A_ComputerName . ")")
+						IniWrite, % (intMenuExternalType = 1 ? A_ComputerName . " (" . A_UserName . ")" : A_UserName . " (" . A_ComputerName . ")")
+							, %strExternalSettingsPath%, Global, MenuReservedBy
+				}
+
+				; update the menu object with the new values (this user does not need to reload the menu after its own change)
+				o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalLastModifiedWhenLoaded := strLastModified
+				o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalLastModifiedNow := strLastModified
+				o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalLastModifiedFromNetworkOrCoud := (f_radExternalSourceCloud = 1)
+				o_EditedFavorite.AA.oSubMenu.AA.intMenuExternalType := intMenuExternalType ; used by TaskPinnedLocalKey
 			}
-			else
-				strLastModified := ExternalMenuGetModifiedDateTime(o_EditedFavorite.AA.oSubMenu.AA.strMenuExternalSettingsPath)
-				; else, no need to save values from advanced tab because they were not updated yet by GuiAddFavoriteTabChanged
-			
-			; update object's last modified dates anyway
-			o_EditedFavorite.AA.oSubMenu.MenuExternalLastModifiedWhenLoaded := strLastModified
-			o_EditedFavorite.AA.oSubMenu.MenuExternalLastModifiedNow := strLastModified
-			o_EditedFavorite.AA.oSubMenu.MenuExternalLastModifiedFromNetworkOrCoud := (f_radExternalSourceCloud = 1)
+			; else, values not changed or not loaded in the Shared menu tab, keep the last modified dates set when the menu was loaded
+
+			strExternalSettingsPath := ""
+			blnExternalGlobalSave := ""
+			intMenuExternalTypeBefore := ""
+			strMenuExternalReservedBy := ""
 		}
 	}
 
@@ -30222,6 +30259,29 @@ ExternalMenuGetModifiedDateTime(strFile)
 		FileGetTime, strDateTime, %strFile% ; modification date-time by default
 	
 	return strDateTime
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+ExternalMenuGlobalValuesChanged(strFile)
+; returns true if the values of the Shared menu tab in the Add/Edit Favorite dialog box differ from the [Global] values in strFile
+; returns false if no menu type is selected (never save a default type, an empty type would become Centralized)
+;------------------------------------------------------------
+{
+	global f_radExternalMenuType1, f_radExternalMenuType2, f_radExternalMenuType3, f_radExternalSourceCloud
+	global f_strExternalMenuName, f_strExternalWriteAccessUsers, f_strExternalWriteAccessMessage
+
+	if (f_radExternalMenuType1 + f_radExternalMenuType2 + f_radExternalMenuType3 <> 1)
+		return false
+
+	intMenuExternalType := (f_radExternalMenuType1 ? 1 : (f_radExternalMenuType2 ? 2 : 3))
+
+	return (o_Settings.ReadIniValue("MenuType", " ", "Global", strFile) <> intMenuExternalType)
+		or !(o_Settings.ReadIniValue("MenuName", " ", "Global", strFile) == Trim(f_strExternalMenuName))
+		or !(o_Settings.ReadIniValue("WriteAccessUsers", " ", "Global", strFile) == Trim(f_strExternalWriteAccessUsers))
+		or !(o_Settings.ReadIniValue("WriteAccessMessage", " ", "Global", strFile) == Trim(f_strExternalWriteAccessMessage))
+		or ((o_Settings.ReadIniValue("LastModifiedFromSystem", " ", "Global", strFile) = 1) <> (f_radExternalSourceCloud = 1))
 }
 ;------------------------------------------------------------
 
