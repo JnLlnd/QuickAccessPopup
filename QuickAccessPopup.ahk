@@ -31,10 +31,10 @@ limitations under the License.
 HISTORY
 =======
 
-Version BETA: 12.4.9.4 (2026-12-##)
+Version BETA: 12.4.9.4 (2026-12-13)
 - new option "Send anonymous usage statistics" in "Options, General" (with a link to the privacy policy at https://www.quickaccesspopup.com/privacy-policy/): once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to develop; checked by default, except in portable installations and for users who unchecked "Check for update"
-- fix: when a QAP feature like "Add Favorite - ..." or "Customize this menu" was selected in the menu shown with the "Container In Gui" button of the Customize window, the Customize window opened a copy of the menu instead of the menu itself, the current menu was not selected in the "Submenu parent menu" list and the menu navigation arrows were lost
-- fix: changes to the values of the "Shared menu" tab (menu type, menu name, users with write access, message, network or cloud location) of an existing shared menu were not saved when editing the shared menu favorite; they are now saved if they were changed (refused if the shared menu is reserved by another user); when the type changes between Personal and Collaborative/Centralized, tasks in this shared menu may have to be pinned again
+- fix a bug locating the parent menu when using a QAP feature like "Add Favorite - ..." or "Customize this menu" in some temporary menus
+- fix a bug when editing a shared menu values (menu type, menu name, users with write access, message, network or cloud location); when the type changes between Personal and Collaborative/Centralized, tasks in this shared menu may have to be pinned again
  
 Version BETA: 12.4.9.3 (2026-12-11)
 - new option in the "Task Options" tab to add the "✓ Mark as done" command to the task menu (checked by default); uncheck it for permanent tasks that are never completed, to avoid marking them as done by mistake (they can still be marked as done in the "Task Options" tab or the "Manage tasks" dialog box)
