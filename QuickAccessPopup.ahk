@@ -32,6 +32,7 @@ HISTORY
 =======
 
 Version BETA: 12.4.9.4 (2026-12-##)
+- new option "Send anonymous usage statistics" in "Options, General" (with a link to the privacy policy at https://www.quickaccesspopup.com/privacy-policy/): once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to develop; checked by default, except in portable installations and for users who unchecked "Check for update"
 - fix: when a QAP feature like "Add Favorite - ..." or "Customize this menu" was selected in the menu shown with the "Container In Gui" button of the Customize window, the Customize window opened a copy of the menu instead of the menu itself, the current menu was not selected in the "Submenu parent menu" list and the menu navigation arrows were lost
 - fix: changes to the values of the "Shared menu" tab (menu type, menu name, users with write access, message, network or cloud location) of an existing shared menu were not saved when editing the shared menu favorite; they are now saved if they were changed (refused if the shared menu is reserved by another user); when the type changes between Personal and Collaborative/Centralized, tasks in this shared menu may have to be pinned again
  
@@ -6367,6 +6368,16 @@ IniWrite, % (intStartups + 1), % o_Settings.strIniFile, Global, Startups
 IniWrite, %g_strCurrentVersion%, % o_Settings.strIniFile, Global, % "LastVersionUsed" . (g_strCurrentBranch = "alpha" ? "Alpha" : (g_strCurrentBranch = "beta" ? "Beta" : "Prod"))
 IniWrite, % (g_blnPortableMode ? "Portable" : "Easy Setup"), % o_Settings.strIniFile, Global, Installation
 
+; installation date for usage statistics, written once (when upgrading from a version without InstallDate, the real installation date is unknown)
+if !StrLen(o_Settings.ReadIniValue("InstallDate", " "))
+{
+	IniWrite, %A_Now%, % o_Settings.strIniFile, Global, InstallDate
+	IniWrite, % (intStartups > 1 ? 1 : 0), % o_Settings.strIniFile, Global, InstallDateFromUpgrade
+}
+
+; usage statistics: first check 2 minutes after startup, then every hour (see UsageStatsCheck)
+SetTimer, UsageStatsCheck, -120000
+
 ; menu auto refresh settings
 o_Settings.ReadIniOption("MenuAdvanced", "intRefreshQAPMenuIntervalSec", "RefreshQAPMenuIntervalSec", 0, "MenuAdvanced"
 	, "f_blnRefreshQAPMenuEnable|f_intRefreshQAPMenuIntervalSecEdit|f_intRefreshQAPMenuIntervalSec|f_lblRefreshQAPMenuIntervalSec") ; g_intRefreshQAPMenuIntervalSec
@@ -7197,6 +7208,8 @@ o_Settings.ReadIniOption("Launch", "arrStartupTips", "StartupTips", "1,1,2000010
 o_Settings.Launch.arrStartupTips.IniValue := StrSplit(o_Settings.Launch.arrStartupTips.IniValue, ",")
 o_Settings.ReadIniOption("Launch", "blnDisplayTrayTip", "DisplayTrayTip", 1, "General", "f_blnDisplayTrayTip") ; g_blnDisplayTrayTip
 o_Settings.ReadIniOption("Launch", "blnCheck4Update", "Check4Update", (g_blnPortableMode ? 0 : 1), "General", "f_blnCheck4Update|f_lnkCheck4Update") ; g_blnCheck4Update ; enable by default only in setup install mode
+o_Settings.ReadIniOption("Launch", "blnSendUsageStats", "SendUsageStats", o_Settings.Launch.blnCheck4Update.IniValue, "General", "f_blnSendUsageStats|f_lnkSendUsageStats")
+	; default is the Check4Update value: off in portable mode by default, and off at upgrade for users who disabled Check4Update
 
 if GetOSVersionInfo().BuildNumber >= 18362 ; (Windows 10 version 1903+)
 	o_Settings.ReadIniOption("SettingsWindow", "blnDarkMode", "DarkMode", 1, "General", "f_blnDarkMode")
@@ -10297,6 +10310,11 @@ Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab3X% vf_blnCheck4Update gGuiOption
 GuiControl, , f_blnCheck4Update, % (o_Settings.Launch.blnCheck4Update.IniValue = true)
 Gui, 2:Add, Link, yp x+1 gCheck4UpdateNow vf_lnkCheck4Update hidden, % "(<a>" . o_L["OptionsCheck4UpdateNow"] . "</a>)"
 
+; SendUsageStats
+Gui, 2:Add, CheckBox, y+10 x%g_intGroupItemsTab3X% vf_blnSendUsageStats gGuiOptionsGroupChanged hidden, % o_L["OptionsSendUsageStats"]
+GuiControl, , f_blnSendUsageStats, % (o_Settings.Launch.blnSendUsageStats.IniValue = true)
+Gui, 2:Add, Link, yp x+1 gOpenPrivacyPolicy vf_lnkSendUsageStats hidden, % "(<a>" . o_L["OptionsSendUsageStatsPrivacy"] . "</a>)"
+
 ; Working folder (only for Setup installation)
 if (!g_blnPortableMode)
 {
@@ -11465,6 +11483,7 @@ o_Settings.Launch.arrStartupTips.IniValue := StrSplit(o_Settings.Launch.arrStart
 
 o_Settings.Launch.blnDisplayTrayTip.WriteIni(f_blnDisplayTrayTip)
 o_Settings.Launch.blnCheck4Update.WriteIni(f_blnCheck4Update)
+o_Settings.Launch.blnSendUsageStats.WriteIni(f_blnSendUsageStats)
 
 o_Settings.SettingsFile.strBackupFolder.WriteIni(StrLen(f_strBackupFolder) ? f_strBackupFolder : A_WorkingDir) ; save unexpanded to ini file, use Settings folder if empty
 
@@ -25685,6 +25704,222 @@ strLatestUsedBeta := ""
 strQuery := ""
 
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+UsageStatsCheck:
+; send the anonymous usage statistics if the option is on and at least 7 days passed since the last successful send
+; first called 2 minutes after startup, then every hour; independent of Check4Update and silent for the user
+; see https://www.quickaccesspopup.com/privacy-policy/
+;------------------------------------------------------------
+
+SetTimer, UsageStatsCheck, 3600000 ; check again every hour (replaces the one-time timer set at startup)
+
+if !(o_Settings.Launch.blnSendUsageStats.IniValue)
+	return
+
+strUsageStatsLastSent := o_Settings.ReadIniValue("LastStatsSent", " ")
+intUsageStatsDaysSinceLast := "" ; empty if stats were never sent
+if StrLen(strUsageStatsLastSent)
+{
+	intUsageStatsDaysSinceLast := A_Now
+	EnvSub, intUsageStatsDaysSinceLast, %strUsageStatsLastSent%, Days ; empty if LastStatsSent is not a valid date-time
+	if StrLen(intUsageStatsDaysSinceLast) and (intUsageStatsDaysSinceLast < 7)
+		return
+}
+
+strUsageStatsResponse := UsageStatsSendRequest("https://www.quickaccesspopup.com/latest/qap-stats.php?" . GetUsageStatsQuery(intUsageStatsDaysSinceLast))
+if InStr(strUsageStatsResponse, "[[OK]]") ; else try again at next check
+	IniWrite, %A_Now%, % o_Settings.strIniFile, Global, LastStatsSent
+
+strUsageStatsLastSent := ""
+intUsageStatsDaysSinceLast := ""
+strUsageStatsResponse := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+OpenPrivacyPolicy:
+;------------------------------------------------------------
+
+Run, % AddUtm2Url("https://www.quickaccesspopup.com/privacy-policy/", A_ThisLabel, "Privacy policy")
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetUsageStatsQuery(intDaysSinceLast)
+; return the query string of the anonymous usage statistics (parameters described in qap-stats.php)
+; counts and settings only, never names, locations, contents, categories or shortcut keys
+;------------------------------------------------------------
+{
+	; counters filled by UsageStatsCountContainer
+	aaStats := Object()
+	aaStats.saTypes := Object() ; number of favorites by type, in o_Favorites.s_SA order (17 types, without obsolete type "B")
+	aaStats.aaTypeIndex := Object() ; index in saTypes by favorite type system name
+	for intIndex, oType in o_Favorites.s_SA
+		if (oType.strFavoriteTypeSystemName <> "B") ; obsolete type not sent
+		{
+			aaStats.saTypes.Push(0)
+			aaStats.aaTypeIndex[oType.strFavoriteTypeSystemName] := aaStats.saTypes.Length()
+		}
+	aaStats.saTaskStatus := [0, 0, 0, 0, 0]
+	aaStats.aaTaskStatusIndex := {InProgress: 1, Upcoming: 2, Overdue: 3, Done: 4, Abandoned: 5}
+	aaStats.aaTaskCategories := Object()
+	for intIndex, strCounter in ["intDisabled", "intMenuDepth", "intLiveFolders", "intShortcuts", "intHotstrings", "intTaskPinned", "intTaskLaunchAll", "intTaskNoMarkDone"]
+		aaStats[strCounter] := 0
+
+	UsageStatsCountContainer(o_MainMenu, 0, aaStats)
+
+	strTypes := ""
+	for intIndex, intCount in aaStats.saTypes
+		strTypes .= (intIndex > 1 ? "." : "") . intCount
+	strTaskStatus := ""
+	for intIndex, intCount in aaStats.saTaskStatus
+		strTaskStatus .= (intIndex > 1 ? "." : "") . intCount
+	intTaskCategories := 0
+	for strCategory in aaStats.aaTaskCategories
+		intTaskCategories++
+
+	; QAP features codes present in menus, without braces
+	strQAPfeatures := ""
+	for strQAPfeatureCode in o_QAPfeatures.aaQAPfeaturesInMenus
+		strQAPfeatures .= (StrLen(strQAPfeatures) ? "," : "") . Trim(strQAPfeatureCode, "{}")
+
+	; options bit flags (never change the value of an existing bit, add new bits at the end)
+	intOptions := (StrLen(FileExist(A_Startup . "\" . g_strAppNameFile . ".lnk")) ? 1 : 0)
+		+ (o_Settings.SettingsWindow.blnDarkMode.IniValue ? 2 : 0) ; empty if Windows does not support dark mode
+		+ (o_Settings.MenuPopup.blnExplorerContextMenus.IniValue ? 4 : 0)
+		+ (o_Settings.Menu.blnTasksHideCompleted.IniValue ? 8 : 0)
+		+ (o_Settings.Menu.blnAddCustomizeThisMenu.IniValue ? 16 : 0)
+		+ (o_Settings.LaunchAdvanced.blnRunAsAdmin.IniValue ? 32 : 0)
+		+ (o_Settings.Execution.blnCustomizeCheckboxes.IniValue ? 64 : 0)
+		+ (o_Settings.Menu.blnDisplayNumericShortcuts.IniValue ? 128 : 0)
+		+ (o_Settings.Execution.blnDoNotLaunchQCEReceiver.IniValue ? 256 : 0)
+		+ (o_Settings.MenuIcons.blnDisplayIcons.IniValue ? 512 : 0)
+		+ (o_Settings.Menu.blnDisplayNumericShortcutsFromOne.IniValue ? 1024 : 0)
+		+ (o_Settings.Database.blnUsageDbShowPopularityIndex.IniValue ? 2048 : 0)
+		+ (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue ? 4096 : 0)
+		+ (o_Settings.SettingsWindow.blnDisplaySettingsStartup.IniValue ? 8192 : 0)
+		+ (o_Settings.MenuPopup.blnAlternativeMenuShowNotification.IniValue ? 16384 : 0)
+		+ (o_Settings.LaunchAdvanced.blnRefreshWindowsAppsListAtStartup.IniValue ? 32768 : 0)
+		+ ((o_Settings.Database.intUsageDbIntervalSeconds.IniValue > 0 and !g_blnUsageDbEnabled) ? 65536 : 0) ; usage DB enabled but not working
+
+	strInstallDate := o_Settings.ReadIniValue("InstallDate", " ")
+	intInstallDays := ""
+	if StrLen(strInstallDate)
+	{
+		intInstallDays := A_Now
+		EnvSub, intInstallDays, %strInstallDate%, Days
+	}
+
+	SysGet, intMonitors, MonitorCount
+
+	return "sv=1" ; stats format version
+		. "&v=" . g_strCurrentVersion
+		. "&sdays=" . intDaysSinceLast
+		. "&age=" . intInstallDays
+		. "&agu=" . o_Settings.ReadIniValue("InstallDateFromUpgrade", " ")
+		. "&stu=" . o_Settings.ReadIniValue("Startups", " ")
+		. "&ft=" . strTypes
+		. "&fdis=" . aaStats.intDisabled
+		. "&mdep=" . aaStats.intMenuDepth
+		. "&nlive=" . aaStats.intLiveFolders
+		. "&tst=" . strTaskStatus
+		. "&tpin=" . aaStats.intTaskPinned
+		. "&tla=" . aaStats.intTaskLaunchAll
+		. "&tnmd=" . aaStats.intTaskNoMarkDone
+		. "&tcat=" . intTaskCategories
+		. "&qf=" . UriEncode(strQAPfeatures)
+		. "&nsc=" . aaStats.intShortcuts
+		. "&nhs=" . aaStats.intHotstrings
+		. "&opt=" . intOptions
+		. "&thm=" . UriEncode(o_Settings.Launch.strTheme.IniValue)
+		. "&dpi=" . A_ScreenDPI
+		. "&mon=" . intMonitors
+		. "&res=" . A_ScreenWidth . "x" . A_ScreenHeight ; primary monitor
+		. "&ics=" . o_Settings.MenuIcons.intIconSize.IniValue
+		. "&dbi=" . (g_blnUsageDbEnabled ? o_Settings.Database.intUsageDbIntervalSeconds.IniValue : 0)
+		. "&dbs=" . Format("{:.2f}", o_Settings.Database.fltUsageDbMaximumSize.IniValue)
+		. "&lfm=" . o_Settings.MenuAdvanced.intNbLiveFolderItemsMax.IniValue
+		. "&rfi=" . o_Settings.MenuAdvanced.intRefreshQAPMenuIntervalSec.IniValue
+		. "&pmp=" . o_Settings.MenuPopup.intPopupMenuPosition.IniValue
+		. "&hkr=" . o_Settings.Menu.intHotkeyRemindersShortcuts.IniValue
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+UsageStatsCountContainer(oContainer, intDepth, aaStats)
+; RECURSIVE: add the counts of the items in oContainer to aaStats (object updated by reference); Main menu depth is 0
+; walk submenus, groups, shared menus and tasks content, but not the content generated for Live Folders
+;------------------------------------------------------------
+{
+	if (intDepth > aaStats.intMenuDepth)
+		aaStats.intMenuDepth := intDepth
+
+	for intKey, oItem in oContainer.SA
+	{
+		aaItem := oItem.AA
+
+		if (intTypeIndex := aaStats.aaTypeIndex[aaItem.strFavoriteType])
+			aaStats.saTypes[intTypeIndex]++
+		if (aaItem.intFavoriteDisabled) ; 1 disabled or -1 hidden
+			aaStats.intDisabled++
+		if (aaItem.intFavoriteFolderLiveLevels)
+			aaStats.intLiveFolders++
+		if StrLen(aaItem.strFavoriteShortcut)
+			aaStats.intShortcuts++
+		if StrLen(aaItem.strFavoriteHotstring)
+			aaStats.intHotstrings++
+
+		if (aaItem.strFavoriteType = "Task")
+		{
+			if (intStatusIndex := aaStats.aaTaskStatusIndex[UpdateTaskStatus(aaItem.strTaskStatus, aaItem.strTaskStartDate, aaItem.strTaskDueDate)])
+				aaStats.saTaskStatus[intStatusIndex]++
+			if (aaItem.blnTaskPinned)
+				aaStats.intTaskPinned++
+			if (aaItem.blnTaskLaunchAll)
+				aaStats.intTaskLaunchAll++
+			if (aaItem.blnTaskNoMarkDone)
+				aaStats.intTaskNoMarkDone++
+			if StrLen(aaItem.strTaskCategory)
+				aaStats.aaTaskCategories[aaItem.strTaskCategory] := 1 ; count distinct categories, names are not sent
+		}
+
+		if (oItem.IsContainer() and IsObject(aaItem.oSubmenu)) ; Menu, Group, External or Task (Live Folders are not containers)
+			UsageStatsCountContainer(aaItem.oSubmenu, intDepth + 1, aaStats) ; RECURSIVE
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+UsageStatsSendRequest(strUrl)
+; send an asynchronous GET request and return the response text, or an empty string on error or after a 10 seconds timeout
+; waiting with Sleep keeps QAP responsive; ReadyState is checked before reading the response (unlike Url2Var in async mode)
+;------------------------------------------------------------
+{
+	try
+	{
+		oHttpRequest := ComObjCreate("MSXML2.XMLHTTP.6.0")
+		oHttpRequest.Open("GET", strUrl, true) ; true for async
+		oHttpRequest.SetRequestHeader("Cache-Control", "no-cache, no-store")
+		oHttpRequest.SetRequestHeader("If-Modified-Since", "Sat, 1 Jan 2000 00:00:00 GMT")
+		oHttpRequest.Send()
+		Loop, 100 ; wait up to 10 seconds
+		{
+			if (oHttpRequest.ReadyState = 4)
+				return oHttpRequest.ResponseText
+			Sleep, 100
+		}
+	}
+	return ""
+}
 ;------------------------------------------------------------
 
 
