@@ -31,6 +31,8 @@ limitations under the License.
 HISTORY
 =======
 
+Version: 12.5 (2026-12-##)
+
 Version BETA: 12.4.9.4 (2026-12-13)
 - new option "Send anonymous usage statistics" in "Options, General" (with a link to the privacy policy at https://www.quickaccesspopup.com/privacy-policy/): once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to develop; checked by default, except in portable installations and for users who unchecked "Check for update"
 - fix a bug locating the parent menu when using a QAP feature like "Add Favorite - ..." or "Customize this menu" in some temporary menus
@@ -5911,7 +5913,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.4.9.4
+;@Ahk2Exe-SetVersion 12.5
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -5980,8 +5982,8 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.4.9.4" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
-global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
+global g_strCurrentVersion := "12.5" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentBranch := "prod" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
 
