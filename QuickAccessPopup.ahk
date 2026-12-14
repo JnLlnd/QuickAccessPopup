@@ -32,6 +32,44 @@ HISTORY
 =======
 
 Version: 12.5 (2026-12-##)
+ 
+New favorite type "Task"
+- a Task groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
+- set the task start and due dates (with or without time), its category and its status; the status changes automatically to Upcoming, In progress or Overdue according to the dates, or can be set to Done or Abandoned
+- in the menu, the task icon shows its status and its label can show its dates
+- the task menu includes commands to mark the task as done, to edit the task and, optionally, to launch all its items at once
+- for permanent tasks that are never completed, the "Mark as done" command can be removed from the task menu
+- pin a task at the top of the Main menu with the "Pin to Main menu" command; in shared menus, pinned tasks are specific to each user
+- new "Manage tasks" dialog box (in the "Tools" menu or as a QAP feature) to see all your tasks in one list, filter and sort them, and edit, mark as done, pin or launch them
+- at first launch, QAP adds a "My Tasks" submenu with an example task
+- new QAP feature "Add Favorite - Task" to create a new task directly from the menu
+- see: https://www.quickaccesspopup.com/what-are-tasks/
+ 
+Task options
+- new "Tasks options" section in "Options, Menu Appearance" (this tab has been redesigned) to choose how dates and times are shown in task labels, and to hide completed tasks in menus
+ 
+Anonymous usage statistics
+- new option "Send anonymous usage statistics" in "Options, General": once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to develop; checked by default, except in portable installations and for users who unchecked "Check for update"
+- see the privacy policy: https://www.quickaccesspopup.com/privacy-policy/
+ 
+Various improvements
+- new JLicons.dll file v1.7 with task icons, installed automatically by the Setup program
+* if you use the portable version, copy the new JLicons.dll file from the ZIP file to the folder containing the QAP executable file
+- new "Notes" field in the "Advanced Settings" tab of the Favorite dialog box; notes are included in searches in the "Customize" window
+- Text Separators can now be greyed out in the menu
+- the QAP tray icon and tooltip now show when the menu is being refreshed
+- Spanish language file update AI-assisted retranslation (please report errors or better translations on the forum) and French, Japanese, Korean, Polish and Brazilian-Portuguese language files update
+ 
+Bug fixes
+- fix Quick Launch showing disabled favorites
+- fix small bugs when a group is also displayed as a submenu
+- fix changes not saved in shared menus when editing the shared menu settings or in the "Manage Shortcuts/Hotstrings" dialog box
+- fix a bug when using "Add Favorite - <Type>" or "Customize this menu" from some temporary menus
+- fix an unreadable checkbox in the "Customize" window in dark mode, and the icon of the "Add this snippet" QAP feature
+ 
+QAPmessenger Version: 1.5
+- when QAP is running with administrator privileges, show a specific message (instead of "not running") with an option to open the help page
+- add Russian (RU), Simplified Chinese (ZH-CN) and Japanese (JA) languages
 
 Version BETA: 12.4.9.4 (2026-12-13)
 - new option "Send anonymous usage statistics" in "Options, General" (with a link to the privacy policy at https://www.quickaccesspopup.com/privacy-policy/): once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to develop; checked by default, except in portable installations and for users who unchecked "Check for update"
