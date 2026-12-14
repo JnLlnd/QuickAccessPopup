@@ -13714,8 +13714,15 @@ if (A_GuiEvent = "DoubleClick")
 {
 	if ((A_TickCount - g_intTickCountCheckboxPrev) < 300) ; last C event occurred less than 300 ms ago, restore previous Disabled value
 	{
-		o_MenuInGui.SA[A_EventInfo].AA.intFavoriteDisabled := g_intFavoriteDisabledPrev
-		LV_Modify(intCheckedItem, , , o_MenuInGui.SA[A_EventInfo].GetItemTypeLabelForList()) ; update type label
+		o_MenuInGui.SA[intCheckedItem].AA.intFavoriteDisabled := g_intFavoriteDisabledPrev
+		LV_Modify(intCheckedItem, , , o_MenuInGui.SA[intCheckedItem].GetItemTypeLabelForList()) ; update type label
+	}
+	; A_EventInfo is the focused row, not the clicked row, and clicking a checkbox does not always select or focus the row:
+	; get the row under the mouse and make it the only selected one
+	if (intDoubleClickedRow := GetListviewRowUnderMouse(g_strFavoritesListHwnd))
+	{
+		LV_Modify(0, "-Select")
+		LV_Modify(intDoubleClickedRow, "Select Focus")
 	}
 	gosub, HotkeyEnterMenuOrFavorite
 }
@@ -20379,6 +20386,25 @@ IsFirstOrLastRow(intRow, strLabel)
 ;------------------------------------------------------------
 {
 	return intRow = (InStr(strLabel, "Up") ? 1 : LV_GetCount())
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GetListviewRowUnderMouse(strListviewHwnd)
+; returns the row number (1-based) under the mouse in the ListView, or 0 if the mouse is not over a row
+;------------------------------------------------------------
+{
+	VarSetCapacity(structPoint, 8, 0)
+	DllCall("GetCursorPos", "Ptr", &structPoint)
+	DllCall("ScreenToClient", "Ptr", strListviewHwnd, "Ptr", &structPoint)
+
+	VarSetCapacity(structHitTestInfo, 24, 0) ; LVHITTESTINFO: pt.x, pt.y, flags, iItem, iSubItem, iGroup
+	NumPut(NumGet(structPoint, 0, "Int"), structHitTestInfo, 0, "Int")
+	NumPut(NumGet(structPoint, 4, "Int"), structHitTestInfo, 4, "Int")
+	DllCall("SendMessage", "Ptr", strListviewHwnd, "UInt", 0x1012, "Ptr", 0, "Ptr", &structHitTestInfo) ; LVM_HITTEST
+
+	return NumGet(structHitTestInfo, 12, "Int") + 1 ; iItem is 0-based, -1 if no row
 }
 ;------------------------------------------------------------
 
