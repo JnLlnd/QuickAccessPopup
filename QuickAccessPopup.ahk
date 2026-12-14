@@ -53,6 +53,8 @@ Anonymous usage statistics
 - see the privacy policy: https://www.quickaccesspopup.com/privacy-policy/
  
 Various improvements
+- in the Windows App favorite dialog box, the list of Windows Apps now shows the apps display names (in your Windows language) and is collected without PowerShell (no administrator privileges required); the icon retrieved when selecting an app no longer shows the shortcut arrow
+* to replace the icon of an existing Windows App favorite with the new icon without arrow, edit the favorite, select the app again in the Windows Apps list and save the favorite
 - new JLicons.dll file v1.7 with task icons, installed automatically by the Setup program
 * if you use the portable version, copy the new JLicons.dll file from the ZIP file to the folder containing the QAP executable file
 - new "Notes" field in the "Advanced Settings" tab of the Favorite dialog box; notes are included in searches in the "Customize" window
