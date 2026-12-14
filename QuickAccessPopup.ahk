@@ -6153,8 +6153,7 @@ global g_strLegacyBrowsers := "IEFrame,OperaWindowClass"
 
 global g_aaLastActions := Object()
 
-global g_strWindosListAppsCacheFile := A_WorkingDir . "\WindowsAppsList.tsv"
-global g_strPsScriptPathFile ; set in ButtonRefreshWindowsAppsList
+global g_strWindosListAppsCacheFile := A_WorkingDir . "\WindowsAppsList-v12_5.tsv" ; file name changed in v12.5 when the list switched from package names (PowerShell) to display names (shell:AppsFolder)
 global g_aaWindowsAppsIDsByName := Object()
 
 global g_intNewWindowOffset := -1 ; to offset multiple Explorer windows positioned at center of screen
@@ -6456,6 +6455,9 @@ if !StrLen(o_Settings.UserVariables.strUserVariablesList.IniValue)
 ; Init module to retrieve running Windows Apps icon (from monoblaine https://github.com/monoblaine/alttab-replacer)
 global g_hUwpModule := DllCall("LoadLibrary", Str, A_ScriptDir . "\UWPIconExtractor.dll", Ptr) ; file in QAP executable folder
 global g_hUwpProc := DllCall("GetProcAddress", Ptr, g_hUwpModule, AStr, "getFileName", Ptr)
+
+; Remove the Windows Apps list cache file used before v12.5 (package names), the new one is created when needed by LoadWindowsAppsList
+FileDelete, % A_WorkingDir . "\WindowsAppsList.tsv"
 
 ; Refresh Windows Apps list
 if (o_Settings.LaunchAdvanced.blnRefreshWindowsAppsListAtStartup.IniValue)
@@ -16582,20 +16584,20 @@ return
 GetWindowsAppIcon(strAppID, ByRef strIconFile)
 ;------------------------------------------------------------
 {
-	strTempLnk := g_strTempDir . "\" . "temp.lnk"
-	
-	; Tip from rommmcek to extract a .lnk icon for this app (https://www.autohotkey.com/boards/viewtopic.php?p=590005#p590005)
-	; We just have to accept the the icon includes the small arrow in the lower left corder of the icon indicating that it is a link.
-	oShell := ComObjCreate("WScript.Shell")
-	oShortcut := oShell.CreateShortcut(strTempLnk)
-	oShortcut.TargetPath := "shell:AppsFolder\" . strAppID
-	oShortcut.Save()
+	; Get the icon of the app's item in the shell:AppsFolder virtual folder (no admin rights required, no link arrow overlay)
+	if DllCall("Shell32\SHParseDisplayName", "WStr", "shell:AppsFolder\" . strAppID, "Ptr", 0, "Ptr*", pidl, "UInt", 0, "Ptr", 0) ; returns S_OK (0) if success
+		return
+	intSizeOfSHFILEINFO := A_PtrSize + 8 + (340 * 2) ; SHFILEINFOW structure
+	VarSetCapacity(SHFILEINFO, intSizeOfSHFILEINFO, 0)
+	DllCall("Shell32\SHGetFileInfoW", "Ptr", pidl, "UInt", 0, "Ptr", &SHFILEINFO, "UInt", intSizeOfSHFILEINFO, "UInt", 0x108) ; SHGFI_PIDL (0x8) | SHGFI_ICON (0x100) | SHGFI_LARGEICON (0x0)
+	DllCall("Ole32\CoTaskMemFree", "Ptr", pidl)
+	hIcon := NumGet(SHFILEINFO, 0, "Ptr")
+	if !(hIcon)
+		return
 
-	intIconIndex:= 0
-	hIcon := DllCall("Shell32\ExtractAssociatedIcon", "Ptr", 0, "Str", strTempLnk, "ShortP", intIconIndex, "Ptr")
 	strIconFile := g_strTempDir . "\" . strAppID . ".ico"
-	SaveHICONtoFile(hicon, strIconFile)
-	FileDelete, %strTempLnk%
+	SaveHICONtoFile(hIcon, strIconFile)
+	DllCall("DestroyIcon", "Ptr", hIcon)
 }
 ;------------------------------------------------------------
 
@@ -16607,51 +16609,27 @@ ButtonRefreshWindowsAppsListAtStartup:
 
 ; Diag(A_ThisLabel, "", "START")
 
-strPsScriptFile := ".\CollectWindowsAppsList.ps1" ; must start with ".\", start PowerShell in working directory
-g_strPsScriptPathFile := A_WorkingDir . "\" . strPsScriptFile
-FileDelete, %g_strPsScriptPathFile%
-strWindowsAppsListFile := g_strTempDir . "\CollectWindowsAppsList.tsv"
-FileDelete, %strWindowsAppsListFile%
-FileAppend,
-	(LTrim Join`r`n
-$installedapps = get-AppxPackage
-$ids = $null
-foreach ($app in $installedapps)
+; Collect the packaged Windows Apps from the shell:AppsFolder virtual folder (no admin rights required, no PowerShell)
+; Each item's Name is the app's display name (in the Windows language) and its Path is the app's AUMID (packagefamilyname!id).
+; Other items (desktop apps, URLs, etc.) have no "!" in their Path and are skipped.
+strWindowsAppsList := ""
+for oWindowsAppItem in ComObjCreate("Shell.Application").Namespace("shell:AppsFolder").Items()
+	if InStr(oWindowsAppItem.Path, "!")
+		strWindowsAppsList .= oWindowsAppItem.Name . "`t" . oWindowsAppItem.Path . "`r`n"
+oWindowsAppItem := ""
+
+FileDelete, % A_WorkingDir . "\CollectWindowsAppsList.ps1" ; remove the PowerShell script used by previous versions (housekeeping)
+
+if StrLen(strWindowsAppsList)
 {
-  try
-  {
-    $ids = (Get-AppxPackageManifest $app -erroraction Stop).package.applications.application.id
-  }
-  catch
-  {
-  	Write-Output "No Id's found for $($app.name)" 
-  }
-  foreach ($id in $ids)
-  {
-  	$line = $app.Name + "`t" + $app.packagefamilyname + "!" + $id
-  	echo $line
-  	$line >> '%strWindowsAppsListFile%'
-  }
+	FileDelete, %g_strWindosListAppsCacheFile%
+	FileAppend, %strWindowsAppsList%, %g_strWindosListAppsCacheFile%, % (A_IsUnicode ? "UTF-16" : "")
 }
-# write-host "Press any key to continue..."
-# [void][System.Console]::ReadKey($true)
-
-) ; leave the last extra line above
-, %g_strPsScriptPathFile%, % (A_IsUnicode ? "UTF-16" : "")
-
-sleep, 200
-
-; when Run or RunWait a PowerShell script, the -Command parameter script's path cannot include space(s) (PoWerShell bug?)
-; this is why the scipt path is set as current folder (".\") and the script path is passed as WorkingDir
-; RunWait, PowerShell.exe -ExecutionPolicy Bypass -Command %strPsScriptFile%, %g_strTempDir%, Hide ; could be Min instead of Hide
-RunWait, PowerShell.exe -ExecutionPolicy Bypass -Command %strPsScriptFile%, %A_WorkingDir%, Hide ; could be Min instead of Hide
-Sleep, 200
 
 if (A_ThisLabel <> "ButtonRefreshWindowsAppsListAtStartup")
 {
-	if FileExist(strWindowsAppsListFile)
+	if StrLen(strWindowsAppsList)
 	{
-		FileCopy, %strWindowsAppsListFile%, %g_strWindosListAppsCacheFile%, 1
 		GuiControl, , f_drpWindowsAppsList, % "|" . LoadWindowsAppsList(o_EditedFavorite.AA.strFavoriteLocation)
 		Gui, 2:+OwnDialogs
 		MsgBox, 0, %g_strAppNameText%, % o_L["DialogWindowsAppsListSuccess"]
@@ -16659,12 +16637,8 @@ if (A_ThisLabel <> "ButtonRefreshWindowsAppsListAtStartup")
 	else
 		Oops(2, o_L["DialogWindowsAppsListError"])
 }
-else
-	if FileExist(strWindowsAppsListFile)
-		FileCopy, %strWindowsAppsListFile%, %g_strWindosListAppsCacheFile%, 1
 
-strPsScriptFile := ""
-strWindowsAppsListFile := ""
+strWindowsAppsList := ""
 
 ; Diag(A_ThisLabel, "", "STOP")
 return
@@ -29120,19 +29094,21 @@ LoadWindowsAppsList(strCurrentAppID)
 ;------------------------------------------------------------
 {
 	if !FileExist(g_strWindosListAppsCacheFile)
+		Gosub, ButtonRefreshWindowsAppsListAtStartup ; create the cache file silently (about 0.5 sec.)
+	if !FileExist(g_strWindosListAppsCacheFile)
 		return
-	
+
 	g_aaWindowsAppsIDsByName := Object() ; reset object
 	Loop, Read, %g_strWindosListAppsCacheFile%
 	{
-		saWindowsApp := StrSplit(A_LoopReadLine, "`t") ; $app.Name + "`t" + $app.packagefamilyname + "!" + $id
-		; saWindowsApp[1] = name / saWindowsApp[2] = packagefamilyname!id (required to execute a Windows App)
-		saWindowsAppID := StrSplit(saWindowsApp[2], "!") ; $app.packagefamilyname + "!" + $id
-		; saWindowsAppID[1] = packagefamilyname / saWindowsAppID[2] = id
-		if (saWindowsAppID[2] = "App" or saWindowsAppID[2] = saWindowsApp[1])
-			strWindowAppUniqueKey := saWindowsApp[1]
-		else
-			strWindowAppUniqueKey := saWindowsApp[1] . " - " . saWindowsAppID[2]
+		saWindowsApp := StrSplit(A_LoopReadLine, "`t")
+		; saWindowsApp[1] = display name / saWindowsApp[2] = packagefamilyname!id (AUMID, required to execute a Windows App)
+		if !StrLen(saWindowsApp[2])
+			continue
+		strWindowAppUniqueKey := saWindowsApp[1]
+		if g_aaWindowsAppsIDsByName.HasKey(strWindowAppUniqueKey) and (g_aaWindowsAppsIDsByName[strWindowAppUniqueKey] <> saWindowsApp[2])
+			; same display name for two apps, add the app id to make the key unique
+			strWindowAppUniqueKey .= " - " . StrSplit(saWindowsApp[2], "!")[2]
 		g_aaWindowsAppsIDsByName[strWindowAppUniqueKey] := saWindowsApp[2]
 	}
 
