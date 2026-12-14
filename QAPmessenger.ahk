@@ -17,6 +17,10 @@ See RECEIVE_QAPMESSENGER function in QuickAccessPopup.ahk for details.
 HISTORY
 =======
 
+Version: 1.5 (2026-12-##)
+- when QAP is running with administrator privileges, show a specific message (instead of "not running") with an option to open the help page
+- add Russian (RU), Simplified Chinese (ZH-CN) and Japanese (JA) languages
+
 Version: 1.4 (2019-10-17)
 - get the user's language from settings file in working directory following changes in v10
   - for Easy Setup: get the value from Windows registry key WorkingFolder
@@ -68,7 +72,7 @@ Version: 0.1 beta (2016-04-25)
 
 ;@Ahk2Exe-SetName QAP Messenger
 ;@Ahk2Exe-SetDescription Send messages to Quick Access Popup
-;@Ahk2Exe-SetVersion 1.4
+;@Ahk2Exe-SetVersion 1.5
 ;@Ahk2Exe-SetOrigFilename QAPmessenger.exe
 
 
@@ -83,12 +87,13 @@ ListLines, Off
 
 g_strAppNameText := "Quick Access Popup Messenger"
 g_strAppNameFile := "QAPmessenger"
-g_strAppVersion := "1.4"
+g_strAppVersion := "1.5"
 g_strAppVersionBranch := "prod"
 g_strAppVersionLong := "v" . g_strAppVersion . (g_strAppVersionBranch <> "prod" ? " " . g_strAppVersionBranch : "")
 g_stTargetAppTitle := "Quick Access Popup ahk_class JeanLalonde.ca"
 g_stTargetAppTitleDev := "Quick Access Popup ahk_class AutoHotkeyGUI"
 g_stTargetAppName := "Quick Access Popup"
+g_strUrlAdminHelp := "https://www.quickaccesspopup.com/can-qap-launch-an-application-with-administrator-privileges/"
 g_strQAPNameFile := "QuickAccessPopup"
 
 gosub, SetQAPWorkingDirectory
@@ -154,8 +159,14 @@ if QAPisRunning()
 	else
 		Oops(lMessengerDoNotRun . "`n`n" . lMessengerHelp, g_strAppNameText, g_stTargetAppName)
 }
+else if QAPisElevated()
+{
+	MsgBox, 52, % L("~1~ (~2~)", g_strAppNameText, g_strAppVersionLong), % L(lMessengerErrorElevated . "`n`n" . lMessengerOpenHelpPage, g_stTargetAppName) ; 52 = Yes/No + Exclamation
+	IfMsgBox, Yes
+		Run, %g_strUrlAdminHelp%
+}
 else
-	Oops(lMessengerError . "`n`n" . lMessengerHelp, g_stTargetAppName)
+	Oops(lMessengerErrorNotRunning . "`n`n" . lMessengerHelp, g_stTargetAppName)
 
 return
 
@@ -164,81 +175,109 @@ return
 InitLanguageVariables:
 ;-----------------------------------------------------------
 
+; Default English strings, replaced below by translations if available for the current language
+lMessengerCloseQAPSettings := "A settings window is open in ~1~, possibly with unsaved changes.`n`nPlease, close the settings windows before using this context menu."
+lMessengerDoNotRun := "Do not run ~1~ directly. You can:`n`n- right-click a file or a folder icon in Explorer to add them to the menu`n- right-click Explorer window background to add the current folder`n- right-click the Desktop background to popup the menu.`n`nMake sure ~2~ is launched before using its context menus. See ""Context menus"" checkbox in ~2~ ""Options"" window."
+lMessengerErrorNotRunning := "An error occurred.`n`nMake sure ~1~ is running before using its context menus."
+lMessengerHelp := "Search for ""Messenger"" on www.QuickAccessPopup.com for help."
+lMessengerErrorElevated := "~1~ is running with administrator privileges. Windows blocks the messages sent by the context menus to an application running as administrator.`n`nTo use the context menus, run ~1~ without administrator privileges."
+lMessengerOpenHelpPage := "Do you want to open the help page on www.QuickAccessPopup.com?"
+
 if (g_strLanguageCode = "DE")
 {
 	lMessengerCloseQAPSettings := "Ein Einstellungsfenster ist offen in ~1~, möglicherweise mit ungespeicherten Änderungen.`n`nSchliessen Sie bitte das Einstellungsfenster, bevor Sie dieses Kontextmenü verwenden."
 	lMessengerDoNotRun := "Starten Sie ~1~ nicht direkt. Sie können:`n`n- eine Datei oder einen Ordner per Rechtsklick im Explorer zum Menü hinzufügen`n- im Explorerfenster-Hintergrund rechtsklicken um den aktuellen Ordner hinzuzufügen`n- auf dem Desktop-Hintergrund rechtsklicken um das Menü anzuzeigen.`n`nStellen Sie sicher, daß ~2~ gestartet ist, bevor Sie dessen Kontextmenüs verwenden. Siehe ""Kontextmenüs"" Kontrollkästchen im ~2~ ""Optionen"" Fenster."
-	lMessengerError := "Ein Fehler ist aufgetreten.`n`nStellen Sie sicher, daß ~1~ läuft, bevor Sie dessen Kontextmenüs verwenden."
+	lMessengerErrorNotRunning := "Ein Fehler ist aufgetreten.`n`nStellen Sie sicher, daß ~1~ läuft, bevor Sie dessen Kontextmenüs verwenden."
 	lMessengerHelp := "Suche nach ""Messenger"" auf www.QuickAccessPopup.com für Unterstützung."
 }
 else if (g_strLanguageCode = "ES")
 {
 	lMessengerCloseQAPSettings := "Se abre una ventana de Configuración en ~1~, posiblemente con cambios no guardados.`n`nPor favor, cierre las ventanas de configuración antes de utilizar este menú contextual."
 	lMessengerDoNotRun := "No ejecutar ~1~ directamente. Usted puede:`n`n- hacer clic con el botón derecho en un archivo o en un icono de carpeta en el Explorador para agregarlos al menú`n- hacer clic con el botón derecho en el fondo de la ventana del Explorador para agregar la carpeta actual`n- hacer clic con el botón derecho del ratón en el fondo del escritorio para abrir el menú.`n`nAsegúrese de que ~2~ se lanza antes de usar sus menús contextuales. Ver casilla de selección de""Menús contextuales"" en ~2~ la ventana de ""Opciones""."
-	lMessengerError := "Ha ocurrido un error.`n`nAsegúrese de que ~1~ se está ejecutando antes de usar sus menús contextuales."
+	lMessengerErrorNotRunning := "Ha ocurrido un error.`n`nAsegúrese de que ~1~ se está ejecutando antes de usar sus menús contextuales."
 	lMessengerHelp := "Buscar por ""Messenger"" en www.QuickAccessPopup.com para ayuda."
+	lMessengerErrorElevated := "~1~ se está ejecutando con privilegios de administrador. Windows bloquea los mensajes enviados por los menús contextuales a una aplicación que se ejecuta como administrador.`n`nPara usar los menús contextuales, ejecute ~1~ sin privilegios de administrador."
+	lMessengerOpenHelpPage := "¿Desea abrir la página de ayuda en www.QuickAccessPopup.com?"
 }
 else if (g_strLanguageCode = "FR")
 {
 	lMessengerCloseQAPSettings := "Une fenêtre de paramètres est ouverte dans ~1~, peut-être avec des changements non enregistrés.`n`nVeuillez fermer les fenêtres de paramètres avant d'utiliser ce menu contextuel."
 	lMessengerDoNotRun := "N'exécutez pas ~1~ directement. Vous pouvez:`n`n- faire un clic-droite sur l'icône d'un fichier ou d'un dossier dans l'Explorateur pour l'ajouter au menu`n- clic-droite dans le fond d'une fenêtre de l'Explorateur pour ajouter le dossier affiché`n- clic-droite sur le fond du Bureau pour afficher le menu.`n`nAssurez-vous que ~2~ est lancé avant d'utiliser ses menus contextuels. Voir la case à cocher ""Menus contextuels"" dans la fenêtre ""Options"" de ~2~."
-	lMessengerError := "Une erreur s'est produite.`n`nAssurez-vous que ~1~ est lancé avant d'utiliser ses menus contextuels."
+	lMessengerErrorNotRunning := "Une erreur s'est produite.`n`nAssurez-vous que ~1~ est lancé avant d'utiliser ses menus contextuels."
 	lMessengerHelp := "Recherchez ""Messenger"" sur www.QuickAccessPopup.com pour de l'aide."
+	lMessengerErrorElevated := "~1~ est lancé avec les privilèges d'administrateur. Windows bloque les messages envoyés par les menus contextuels à une application lancée en tant qu'administrateur.`n`nPour utiliser les menus contextuels, lancez ~1~ sans les privilèges d'administrateur."
+	lMessengerOpenHelpPage := "Voulez-vous ouvrir la page d'aide sur www.QuickAccessPopup.com?"
 }
 else if (g_strLanguageCode = "IT")
 {
 	lMessengerCloseQAPSettings := "Una finestra delle Impostazioni è aperta in ~1~, eventualmente con modifiche non salvate.`n`nSi consiglia di chiudere le finestre di impostazioni prima di usare questo menù contestuale."
 	lMessengerDoNotRun := "Non eseguire ~1~ direttamente. Puoi in alternativa:`n`n- fare un click-destro su un'icona di file/cartella in Explorer per aggiungerli al menù`n- click-destro in una finestra di Explorer (ossia sul suo sfondo) per aggiungere tale cartella`n- click-destro sullo sfondo del Desktop per aprire il menù a popup.`n`nAssicurati che ~2~ sia in esecuzione prima di usare i suoi menù contestuali. Vedere la casella di spunta  ""Menù contestuali"" nella finestra ""Opzioni"" ~2~."
-	lMessengerError := "Si è verificato un errore.`n`nAssicurati che ~1~ sia in esecuzione prima di usare i suoi menù contestuali."
+	lMessengerErrorNotRunning := "Si è verificato un errore.`n`nAssicurati che ~1~ sia in esecuzione prima di usare i suoi menù contestuali."
 	lMessengerHelp := "Cerca ""Messenger"" su www.QuickAccessPopup.com per aiuto."
 }
 else if (g_strLanguageCode = "KO")
 {
 	lMessengerCloseQAPSettings := "설정 창이 ~1~에서 열리고 저장되지 않은 변경 사항이 있을 수 있습니다..`n`n이 상황에 맞는 메뉴를 사용하기 전에 설정 창을 닫으세요."
 	lMessengerDoNotRun := "~1~을 직접 실행하지 마세요. 실행 방식:`n`n- 탐색기에서 파일이나 폴더 아이콘을 마우스 오른쪽 단추로 클릭하여 메뉴에 추가.`n- 현재 폴더를 추가하려면 탐색기 창 배경을 마우스 오른쪽 단추로 클릭.`n- 바탕 화면 배경을 마우스 오른쪽 버튼으로 클릭하여 메뉴 팝업.`n`n컨텍스트 메뉴를 사용하기 전에 ~2~가 시작되었는지 확인하세요. ~2~ ""옵션""창에서 ""컨텍스트 메뉴""확인란을 참조하세요."
-	lMessengerError := "에러 발생.`n`n컨텍스트 메뉴를 사용하기 전에 ~1~이 실행 중인지 확인하세요."
+	lMessengerErrorNotRunning := "에러 발생.`n`n컨텍스트 메뉴를 사용하기 전에 ~1~이 실행 중인지 확인하세요."
 	lMessengerHelp := "도움을 받으려면 www.QuickAccessPopup.com에서 ""Messenger""를 검색하세요."
 }
 else if (g_strLanguageCode = "NL")
 {
 	lMessengerCloseQAPSettings := "Een instellingenvenster is open in ~1~, mogelijk met onopgeslagen wijzingen.`n`nSluit alstublieft het venster alvorens het context menu te gebruiken."
 	lMessengerDoNotRun := "Start ~1~ niet direct. U kunt gebruik maken van:`n`n- Klik met de rechtermuistoets op een bestand of map in Explorer om deze toe te voegen aan het menu`n- Klik met de rechtermuistoets op de achtergrond van Explorer om de geopende map toe te voegen`n- Klik met de rechtermuistoets op het bureaublad om QAP te openen.`n`nZorg ervoor dat ~2~ geopend is voordat de contextmenus gebruikt kunnen worden. Zie de ""Context menus""-optie in ~2~ ""Instellingen""."
-	lMessengerError := "Er is een fout opgetreden.`n`nZorg er alstublieft voor dat ~1~ geladen is voor het gebruik van het context menu."
+	lMessengerErrorNotRunning := "Er is een fout opgetreden.`n`nZorg er alstublieft voor dat ~1~ geladen is voor het gebruik van het context menu."
 	lMessengerHelp := "Zoek naar ""Messenger"" op www.QuickAccessPopup.com voor hulp."
 }
 else if (g_strLanguageCode = "PT")
 {
 	lMessengerCloseQAPSettings := "É aberta uma janela em ~1~, possivelmente com alterações não guardadas.`n`nPor favor, feche as janelas de definições antes, usando este menu de contexto."
 	lMessengerDoNotRun := "Não execute o ~1~ directamente. Pode:`n`n- clicar com o botão direito do rato num ícone de ficheiro ou pasta no Explorador para adicioná-los ao menu`n- clicar com o botão direito do rato no fundo da janela do Explorador para adicionar a pasta actual`n- clicar com o botão direito do rato no fundo do Ambiente de Trabalho para fazer emergir o menu.`n`nCertifique-se que o ~2~ está aberto antes de usar os seus menus de contexto. Ver caixa de selecção ""Menus de Contexto"" na janela ""Opções"" do ~2~."
-	lMessengerError := "Ocorreu um erro.`n`nCertifique-se de que o ~1~ está em execução antes de usar os seus menus de contexto."
+	lMessengerErrorNotRunning := "Ocorreu um erro.`n`nCertifique-se de que o ~1~ está em execução antes de usar os seus menus de contexto."
 	lMessengerHelp := "Procure o ""Messenger"" em www.QuickAccessPopup.com para ajuda."
 }
 else if (g_strLanguageCode = "PT-BR")
 {
 	lMessengerCloseQAPSettings := "Uma janela de configurações ~1~ é aberta, possivelmente com alterações não salvas.`n`nPor favor, feche a janela de configurações antes de usar este menu de contexto."
 	lMessengerDoNotRun := "Não execute o ~1~ diretamente. Você pode:`n`n- clicar com o botão direito do mouse em um arquivo ou ícone de pasta no Explorer para adicioná-los ao menu`n- clicar com o botão direito do mouse no fundo da janela do Explorer para adicionar a pasta atual`n- clicar com o botão direito no plano de fundo da área de trabalho para abrir o menu.`n`nCertifique-se de que o ~2~ foi executado antes de usar seus menus de contexto. Veja a caixa de marcação ""Menus de contexto"" na janela de ""Opções"" ~2~."
-	lMessengerError := "Ocorreu um erro.`n`nCerifique-se de que o ~1~ está em execução antes de usar seus menus de contexto."
+	lMessengerErrorNotRunning := "Ocorreu um erro.`n`nCerifique-se de que o ~1~ está em execução antes de usar seus menus de contexto."
 	lMessengerHelp := "Pesquise por ""Messenger"" em www.QuickAccessPopup.com para ajuda."
 }
-if (g_strLanguageCode = "PL")
+else if (g_strLanguageCode = "PL")
 {
 	lMessengerCloseQAPSettings := "Okno ustawień jest otwarte w ~1~, prawdopodobnie z niezapisanymi zmianami.`n`nZamknij okno ustawień przed użyciem tego menu kontekstowego."
 	lMessengerDoNotRun := "Nie uruchamiaj ~1~ bezpośrednio. Możesz:`n`n- dodać plik lub folder do menu, klikając prawym przyciskiem myszy w Eksploratorze`n- kliknąć prawym przyciskiem myszy w tle okna Eksploratora, aby dodać bieżący folder`n- kliknąć prawym przyciskiem myszy w tle pulpitu, aby wyświetlić menu.`n`nUpewnij się, że ~2~ jest uruchomiony przed użyciem jego menu kontekstowego. Zobacz pole wyboru ""Menu kontekstowe"" w oknie ""Opcje"" ~2~."
-	lMessengerError := "Wystąpił błąd.`n`nUpewnij się, że ~1~ jest uruchomiony przed użyciem jego menu kontekstowego."
+	lMessengerErrorNotRunning := "Wystąpił błąd.`n`nUpewnij się, że ~1~ jest uruchomiony przed użyciem jego menu kontekstowego."
 	lMessengerHelp := "Wyszukaj ""Messenger"" na stronie www.QuickAccessPopup.com, aby uzyskać pomoc."
 }
-else ; if (g_strLanguageCode = "EN")
+else if (g_strLanguageCode = "RU")
 {
-	lMessengerCloseQAPSettings := "A settings window is open in ~1~, possibly with unsaved changes.`n`nPlease, close the settings windows before using this context menu."
-	lMessengerDoNotRun := "Do not run ~1~ directly. You can:`n`n- right-click a file or a folder icon in Explorer to add them to the menu`n- right-click Explorer window background to add the current folder`n- right-click the Desktop background to popup the menu.`n`nMake sure ~2~ is launched before using its context menus. See ""Context menus"" checkbox in ~2~ ""Options"" window."
-	lMessengerError := "An error occurred.`n`nMake sure ~1~ is running before using its context menus."
-	lMessengerHelp := "Search for ""Messenger"" on www.QuickAccessPopup.com for help."
+	lMessengerCloseQAPSettings := "Окно настроек открыто в ~1~, возможно, с несохраненными изменениями.`n`nПожалуйста, закройте окна настроек перед использованием этого контекстного меню."
+	lMessengerDoNotRun := "Не запускайте ~1~ напрямую. Вы можете:`n`n- щелкнуть правой кнопкой мыши файл или значок папки в Проводнике, чтобы добавить их в меню`n- щелкнуть правой кнопкой мыши фон окна Проводника, чтобы добавить текущую папку`n- щелкнуть правой кнопкой мыши фон рабочего стола, чтобы открыть меню.`n`nУбедитесь, что ~2~ запущен перед использованием его контекстного меню. Посмотрите, установлен ли флажок контекстного меню в окне ~2~."
+	lMessengerErrorNotRunning := "Произошла ошибка.`n`nУбедитесь, что ~1~ работает, прежде чем использовать его контекстное меню."
+	lMessengerHelp := "Поиск Messenger на www.QuickAccessPopup.com для помощи."
+}
+else if (g_strLanguageCode = "ZH-CN")
+{
+	lMessengerCloseQAPSettings := "~1~ 中有个设置窗口正处于打开状态，可能有未保存的修改内容。`n`n使用该上下文菜单的时候，请先关闭设置窗口"
+	lMessengerDoNotRun := "不要直接运行 ~1~ 。你可以：`n`n- 在文件或者文件夹图标上单击右键将它们添加到菜单中。`n- 在资源管理器空白位置单击右键将当前文件夹添加到菜单。`n- 在桌面空白处单击右键弹出菜单。`n`n在使用上下文菜单时请确保 ~2~ 正在运行。在 ~2~ ""选项""中查看""上下文菜单""中勾选框。"
+	lMessengerErrorNotRunning := "遇到一个错误。`n`n使用上下文菜单的时候请确保 ~1~ 处于运行状态。"
+	lMessengerHelp := "在 www.QuickAccessPopup.com 上的 ""Messenger"" 进行搜索以获得帮助。"
+}
+else if (g_strLanguageCode = "JA")
+{
+	lMessengerCloseQAPSettings := "~1~ で設定ウィンドウが開かれており、保存されていない変更がある可能性があります。`n`nコンテキストメニューを使用する前に、設定ウィンドウを閉じることをお勧めします。"
+	lMessengerDoNotRun := "~1~ を直接実行しないでください。代わりに以下の操作が可能です:`n`n- エクスプローラーでファイル/フォルダーを右クリックしてメニューに追加`n- エクスプローラーの背景を右クリックしてそのフォルダーを追加`n- デスクトップの背景を右クリックしてポップアップメニューを表示`n`nコンテキストメニューを使用する前に ~2~ が実行中であることを確認してください。「オプション」ウィンドウの「コンテキストメニュー」設定を確認してください。"
+	lMessengerErrorNotRunning := "エラーが発生しました。`n`nコンテキストメニューを使用する前に ~1~ が実行中であることを確認してください。"
+	lMessengerHelp := "ヘルプについては www.QuickAccessPopup.com で ""Messenger"" を検索してください。"
 }
 
 lMessengerCloseQAPSettings := StrReplace(lMessengerCloseQAPSettings, "``n", "`n")
 lMessengerDoNotRun := StrReplace(lMessengerDoNotRun, "``n", "`n")
-lMessengerError := StrReplace(lMessengerError, "``n", "`n")
+lMessengerErrorNotRunning := StrReplace(lMessengerErrorNotRunning, "``n", "`n")
 lMessengerHelp := StrReplace(lMessengerHelp, "``n", "`n")
+lMessengerErrorElevated := StrReplace(lMessengerErrorElevated, "``n", "`n")
+lMessengerOpenHelpPage := StrReplace(lMessengerOpenHelpPage, "``n", "`n")
 
 return
 ;-----------------------------------------------------------
@@ -319,6 +358,40 @@ QAPisRunning()
 	Sleep, -1 ; prevent the cursor to turn to WAIT image for 5 seconds (did not search why) when showing menu from Desktop background
 	
     return (intErrorLevel = 1) ; QAP reply 1 if it runs, else SendMessage returns "FAIL".
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+QAPisElevated()
+; Called when QAPisRunning() failed. Returns true if the QAP window exists but our message
+; was blocked by UIPI (QAP running with administrator privileges, Messenger not).
+;------------------------------------------------------------
+{
+	global g_stTargetAppTitle
+
+	if (A_IsAdmin) ; an elevated Messenger can send messages to QAP, UIPI is not the cause
+		return false
+
+	strPrevDetectHiddenWindows := A_DetectHiddenWindows
+	intPrevTitleMatchMode := A_TitleMatchMode
+	DetectHiddenWindows, On
+	SetTitleMatchMode, 2
+	intHwnd := WinExist(g_stTargetAppTitle)
+	DetectHiddenWindows, %strPrevDetectHiddenWindows%
+	SetTitleMatchMode, %intPrevTitleMatchMode%
+	Diag("QAPisElevated:intHwnd", intHwnd)
+
+	if !(intHwnd) ; QAP window not found, QAP is really not running
+		return false
+
+	; SendMessage does not set A_LastError, use DllCall; 0x2 = SMTO_ABORTIFHUNG, timeout 2000 ms
+	intResult := DllCall("SendMessageTimeout", "Ptr", intHwnd, "UInt", 0x2224, "Ptr", 0, "Ptr", 0
+		, "UInt", 0x2, "UInt", 2000, "Ptr*", intReply, "Ptr")
+	intLastError := A_LastError
+	Diag("QAPisElevated:intResult|A_LastError", intResult . "|" . intLastError)
+
+	return (!intResult and intLastError = 5) ; 5 = ERROR_ACCESS_DENIED (message blocked by UIPI)
 }
 ;------------------------------------------------------------
 
