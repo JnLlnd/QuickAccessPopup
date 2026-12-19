@@ -31,10 +31,10 @@ limitations under the License.
 HISTORY
 =======
 
-Version: 12.5 (2026-12-##)
+Version: 12.5 (2026-12-19)
  
 New favorite type "Task"
-- a Task groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
+- a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
 - set the task start and due dates (with or without time), its category and its status; the status changes automatically to Upcoming, In progress or Overdue according to the dates, or can be set to Done or Abandoned
 - in the menu, the task icon shows its status and its label can show its dates
 - the task menu includes commands to mark the task as done, to edit the task and, optionally, to launch all its items at once
@@ -49,7 +49,7 @@ Task options
 - new "Tasks options" section in "Options, Menu Appearance" (this tab has been redesigned) to choose how dates and times are shown in task labels, and to hide completed tasks in menus
  
 Anonymous usage statistics
-- new option "Send anonymous usage statistics" in "Options, General": once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to develop; checked by default, except in portable installations and for users who unchecked "Check for update"
+- new option "Send anonymous usage statistics" in "Options, General": once a week, QAP sends counts and option settings (never names, locations or contents) to help decide which features to enhance or develop; checked by default, except in portable installations and for users who unchecked "Check for update"
 - see the privacy policy: https://www.quickaccesspopup.com/privacy-policy/
  
 Various improvements
@@ -60,7 +60,7 @@ Various improvements
 - new "Notes" field in the "Advanced Settings" tab of the Favorite dialog box; notes are included in searches in the "Customize" window
 - Text Separators can now be greyed out in the menu
 - the QAP tray icon and tooltip now show when the menu is being refreshed
-- Spanish language file update AI-assisted retranslation (please report errors or better translations on the forum) and French, Japanese, Korean, Polish and Brazilian-Portuguese language files update
+- Spanish language file: update AI-assisted translation (please report errors or better translations on the forum) and French, Japanese, Korean, Polish and Brazilian-Portuguese language files update
  
 Bug fixes
 - fix Quick Launch showing disabled favorites
