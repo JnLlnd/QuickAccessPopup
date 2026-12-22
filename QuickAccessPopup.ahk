@@ -7490,7 +7490,7 @@ o_Settings.ReadIniOption("Launch", "blnSnippetsDefaultMenuBuilt", "SnippetsDefau
 if !(o_Settings.Launch.blnSnippetsDefaultMenuBuilt.IniValue)
  	Gosub, AddToIniSnippetsDefaultMenu ; modify the ini file Favorites section before reading it
 o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksShowLink", "GoogleTasksShowLink", 0) ; options in the Google Tasks dialog box
-o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksAddFavorites", "GoogleTasksAddFavorites", 1)
+o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksAddFavorites", "GoogleTasksAddFavorites", 0)
 o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksAuto", "GoogleTasksAuto", 1)
 Gosub, GoogleTasksSyncSchedule ; first automatic synchronization one minute after startup, then every hour and after saving favorites
 o_Settings.ReadIniOption("Launch", "blnTasksDefaultMenuBuilt", "TasksDefaultMenuBuilt", 0)
@@ -8725,6 +8725,7 @@ saMenuItemsTable.Push(["X"])
 saMenuItemsTable.Push(["GuiHotkeysManage", aaMenuToolsL["DialogHotkeysManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["GuiHotkeysManageHotstrings", aaMenuToolsL["DialogHotstringsManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["GuiIconsManage", aaMenuToolsL["DialogIconsManage"], "", "iconNoIcon"])
+saMenuItemsTable.Push(["X"])
 saMenuItemsTable.Push(["GuiTasksManage", aaMenuToolsL["DialogTasksManage"], "", "iconNoIcon"])
 if StrLen(g_strGoogleClientId)
 	saMenuItemsTable.Push(["GuiGoogleTasks", aaMenuToolsL["DialogGoogleTasks"], "", "iconNoIcon"])
@@ -22341,12 +22342,12 @@ if !saGoogleExcluded.Length()
 	return
 }
 
-Gui, 3:New, +Hwndg_strGui3Hwnd, % o_L["DialogGoogleTasksExcluded"]
+Gui, 3:New, +Hwndg_strGui3Hwnd, % o_L["DialogGoogleTasksExcludedTitle"]
 Gui, 3:+Owner2
 if (g_blnUseColors)
 	Gui, 3:Color, %g_strGuiWindowColor%
 Gui, 3:Add, Text, x10 y10 w400, % L(o_L["DialogGoogleTasksExcludedIntro"], g_strAppNameText)
-Gui, 3:Add, ListBox, x10 y+10 w400 r12 Multiple AltSubmit vf_lstGoogleExcluded
+Gui, 3:Add, ListBox, x10 y+10 w400 r12 Multi AltSubmit vf_lstGoogleExcluded
 for intIndex, oGoogleExcluded in saGoogleExcluded
 	GuiControl, 3:, f_lstGoogleExcluded, % StrReplace(oGoogleExcluded.gTitle, "|", "¦") ; pipe is the items separator
 Gui, 3:Add, Button, x10 y+15 vf_btnGoogleExcludedFollow gGoogleTasksExcludedFollow, % o_L["DialogGoogleTasksExcludedFollow"]
