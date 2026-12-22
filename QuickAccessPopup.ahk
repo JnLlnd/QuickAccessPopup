@@ -6094,6 +6094,9 @@ global g_intGuiDefaultWidth := 636
 global g_intGuiDefaultHeight := 496 ; was 601
 
 global g_blnMenuReady := false
+global g_blnFavoritesNotSaved := false ; true if the last save of favorites failed
+global g_intIniFileRetries := 20 ; number of attempts to replace a settings file in use by another program...
+global g_intIniFileRetryDelay := 150 ; ... and delay between them in milliseconds
 global g_blnChangeShortcutInProgress := false
 global g_blnChangeHotstringInProgress := false
 global g_blnChangeIconInProgress := false
@@ -6133,6 +6136,7 @@ global g_dicGoogleState ; last synchronized values of tasks by Google identifier
 global g_strGoogleNotesSeparator := "───── Quick Access Popup ─────" ; between the notes and the list of favorites in Google Tasks, not translated and never changed to be always recognized
 global g_intGoogleNotesMax := 8192 ; maximum length of notes in Google Tasks
 global g_strGoogleLogFile := A_WorkingDir . "\GoogleTasks-conflicts.txt" ; values replaced when a task was changed in QAP and in Google Tasks
+global g_blnGoogleSyncSaving := false ; true while the synchronization is saving favorites
 global g_blnGoogleSyncInProgress := false
 global g_blnGoogleSyncWarned := false ; warning already displayed by an automatic synchronization
 global g_strGoogleSyncLastResult := "" ; displayed in the Google Tasks dialog box
@@ -22178,12 +22182,25 @@ if (blnGoogleSyncContinue)
 	; 2) apply the changes made in Google Tasks; the menus cannot be used until the favorites are saved and reloaded
 
 	g_blnMenuReady := false
+	oGoogleSyncMenuBK := o_MainMenu.BackupContainer()
 	blnGoogleSyncChanged := GoogleResolveIds(oGoogleSync, saGoogleSyncStates) ; again, objects could be reloaded while waiting for the confirmation
 	if GoogleMerge(oGoogleSync, saGoogleSyncStates, strGoogleSyncResult)
 		blnGoogleSyncChanged := true
+	g_blnFavoritesNotSaved := false ; previous result, favorites are not always saved here
 	if (blnGoogleSyncChanged)
 		Gosub, GoogleTasksSyncSaveFavorites
 	g_blnMenuReady := true
+	if (g_blnFavoritesNotSaved) ; do not remember values that are not saved in favorites
+	{
+		GoogleStateLoad()
+		strGoogleSyncError := o_L["DialogGoogleTasksSyncNotSaved"]
+		blnGoogleSyncContinue := false
+		intGoogleSyncNextMs := -300000
+	}
+}
+
+if (blnGoogleSyncContinue)
+{
 	for intIndex, oGoogleSyncState in saGoogleSyncStates ; after saving the favorites, because synchronized values are reloaded from the settings file with them
 		GoogleStateSave(oGoogleSyncState)
 	IniWrite, % oGoogleSync.defaultList, % o_Settings.strIniFile, GoogleTasks, Account ; the default list identifies the Google account
@@ -22193,9 +22210,12 @@ if (blnGoogleSyncContinue)
 	saGoogleSyncPlan := GoogleSyncPlan(intGoogleSyncNew, strGoogleSyncNewNames, strGoogleSyncNotSent)
 	strGoogleSyncResult .= GoogleSyncRun(saGoogleSyncPlan, strGoogleSyncWindowId, oGoogleSync)
 		. (StrLen(strGoogleSyncNotSent) ? "`r`n`r`n" . strGoogleSyncNotSent : "")
-	if (!blnGoogleSyncAuto or GoogleSyncAutoAllowed()) ; else identifiers will be found in the synchronized values next time (see GoogleResolveIds)
+	if (!blnGoogleSyncAuto or GoogleSyncAutoAllowed()) ; else, or if not saved, identifiers will be found in the synchronized values next time (see GoogleResolveIds)
+	{
+		oGoogleSyncMenuBK := o_MainMenu.BackupContainer()
 		if GoogleSyncSetIds(saGoogleSyncPlan)
 			Gosub, GoogleTasksSyncSaveFavorites
+	}
 }
 
 if StrLen(strGoogleSyncError)
@@ -22205,7 +22225,8 @@ if StrLen(strGoogleSyncResult)
 	FormatTime, strGoogleSyncTime, , Time
 	g_strGoogleSyncLastResult := L(o_L["DialogGoogleTasksSyncLast"], strGoogleSyncTime) . "`r`n" . strGoogleSyncResult
 }
-if (blnGoogleSyncAuto and StrLen(strGoogleSyncError) and !GoogleIsSame(strGoogleSyncError, o_L["DialogGoogleTasksErrorNetwork"]) and !g_blnGoogleSyncWarned)
+if (blnGoogleSyncAuto and StrLen(strGoogleSyncError) and !GoogleIsSame(strGoogleSyncError, o_L["DialogGoogleTasksErrorNetwork"])
+	and !GoogleIsSame(strGoogleSyncError, o_L["DialogGoogleTasksSyncNotSaved"]) and !g_blnGoogleSyncWarned)
 {
 	g_blnGoogleSyncWarned := true ; only once per session
 	TrayTip, % o_L["DialogGoogleTasks"], %strGoogleSyncError%, , 18 ; 2 warning icon + 16 no sound
@@ -22239,6 +22260,7 @@ intGoogleSyncNew := ""
 strGoogleSyncNewNames := ""
 strGoogleSyncNotSent := ""
 saGoogleSyncPlan := ""
+oGoogleSyncMenuBK := ""
 oGoogleSyncTask := ""
 oGoogleSyncState := ""
 strGoogleSyncTime := ""
@@ -22250,11 +22272,19 @@ return
 ;------------------------------------------------------------
 GoogleTasksSyncSaveFavorites:
 ; save all favorites, reload favorites objects and rebuild menus (as in TaskMenuMarkDone), then refresh the list of the Customize window
+; if favorites could not be saved, restore oGoogleSyncMenuBK, the copy made before changing the favorites
 ;------------------------------------------------------------
 
 Gui, 1:Default ; required by GuiSaveAndDoNothing
 strGoogleSyncMenuInGui := o_MenuInGui.AA.strMenuPath
+g_blnGoogleSyncSaving := true
 Gosub, GuiSaveAndDoNothing
+g_blnGoogleSyncSaving := false
+if (g_blnFavoritesNotSaved) ; restore the favorites as they are in the settings file (there were no unsaved changes before the synchronization)
+{
+	o_MainMenu := oGoogleSyncMenuBK
+	o_MainMenu.RestoreContainersIndex()
+}
 if !SearchIsVisible()
 	o_MenuInGui := (o_Containers.AA.HasKey(strGoogleSyncMenuInGui) ? o_Containers.AA[strGoogleSyncMenuInGui] : o_MainMenu)
 Gosub, LoadFavoritesInGui
@@ -24559,6 +24589,7 @@ GuiSaveAndDoNothing:
 GuiSaveAndReloadQAP:
 ;------------------------------------------------------------
 
+blnSaveMenuReadyBefore := g_blnMenuReady
 g_blnMenuReady := false
 strSavedMenuInGui := o_MenuInGui.AA.strMenuPath
 
@@ -24579,10 +24610,25 @@ if (g_blnReplaceSpecialFolderLocationBackup)
 	
 SetCursor(true, "wait") ; set wait cursor during saving, was ToolTip, % o_L["ToolTipSaving"]
 Diag(A_ThisLabel, "Start Root", "START")
-o_MainMenu.SaveFavoritesToIniFile()
-TasksPinnedLocalSave() ; pinned state of tasks in collaborative or centralized shared menus
+strFavoritesFilesNotSaved := o_MainMenu.SaveFavoritesToIniFile()
+g_blnFavoritesNotSaved := StrLen(strFavoritesFilesNotSaved)
+if !(g_blnFavoritesNotSaved)
+	TasksPinnedLocalSave() ; pinned state of tasks in collaborative or centralized shared menus
 Diag(A_ThisLabel, "Start Root", "STOP-SHOW")
 SetCursor(false) ; reset cursor after refresh
+
+if (g_blnFavoritesNotSaved) ; do not reload favorites: keep the changes in memory, to be saved later by the user
+{
+	g_blnMenuReady := blnSaveMenuReadyBefore
+	if !(g_blnGoogleSyncSaving) ; else the synchronization restores the favorites and will try again later
+	{
+		Gosub, EnableSaveAndCancel
+		Oops(0, o_L["OopsFavoritesNotSaved"], strFavoritesFilesNotSaved, o_L["GuiSave"])
+	}
+	strFavoritesFilesNotSaved := ""
+	strSavedMenuInGui := ""
+	return
+}
 
 g_blnReplaceSpecialFolderLocationBackup := false
 
@@ -30029,7 +30075,7 @@ SettingsNotSavedReturn()
 	
 	; else IfMsgBox, Yes - Save (and continue)
 	gosub, GuiSaveAndDoNothing
-	return false
+	return g_blnFavoritesNotSaved ; do not continue if the changes could not be saved
 }
 ;------------------------------------------------------------
 
@@ -34507,6 +34553,90 @@ ProcessMenuIconsSize(strSize)
 
 
 ;------------------------------------------------------------
+IniFileSaveFavorites(strIniFile, strFavoritesLines)
+; replace the [Favorites] section of a settings file with strFavoritesLines, the previous favorites are kept in the [Favorites-Backup] section
+; the file is replaced at once, retrying if it is in use by another program (example: a synchronization application)
+; return true if saved, false if not (the file is unchanged)
+;------------------------------------------------------------
+{
+	Loop, % g_intIniFileRetries
+	{
+		blnRead := false
+		strBefore := ""
+		if FileExist(strIniFile)
+		{
+			FileRead, strBefore, %strIniFile%
+			blnRead := !ErrorLevel
+		}
+		else if (A_Index = g_intIniFileRetries) ; create the file only if it is still missing at the end, it could be temporarily unavailable
+			blnRead := true
+
+		if (blnRead)
+		{
+			strAfter := IniContentDeleteSection(IniContentDeleteSection(strBefore, "Favorites-Backup"), "Favorites-New")
+			strAfter := RegExReplace(strAfter, "im`a)^\[Favorites\][ \t]*$", "[Favorites-Backup]", , 1) ; undocumented internal backup
+			strAfter := IniContentDeleteSection(strAfter, "Favorites") ; if the section was duplicated
+			if StrLen(strAfter) and (SubStr(strAfter, 0) <> "`n")
+				strAfter .= "`r`n"
+			if IniFileReplace(strIniFile, strBefore, strAfter . "[Favorites]`r`n" . strFavoritesLines)
+				return true
+		}
+		Sleep, % g_intIniFileRetryDelay
+	}
+	return false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+IniContentDeleteSection(strContent, strSection)
+; return the content of an ini file without the section strSection
+;------------------------------------------------------------
+{
+	while (intStart := RegExMatch(strContent, "im`a)^\[" . strSection . "\][ \t]*$"))
+	{
+		intEnd := RegExMatch(strContent, "m`a)^\[", , intStart + 1) ; next section
+		strContent := SubStr(strContent, 1, intStart - 1) . (intEnd ? SubStr(strContent, intEnd) : "")
+	}
+	return strContent
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+IniFileReplace(strIniFile, strBefore, strAfter)
+; replace the content strBefore of a settings file with strAfter in one operation: write a temporary file in the same folder, check it, then rename it
+; never delete the settings file; return false, with the file unchanged, if any step failed or if the file is not strBefore anymore
+;------------------------------------------------------------
+{
+	SplitPath, strIniFile, , strFolder, , strNameNoExt
+	strTempFile := (StrLen(strFolder) ? strFolder . "\" : "") . "~" . strNameNoExt . "-" . A_ComputerName . ".tmp" ; Dropbox ignores files "~*.tmp"
+
+	FileDelete, %strTempFile%
+	if FileExist(strTempFile)
+		return false
+	FileAppend, %strAfter%, *%strTempFile%, % (A_IsUnicode ? "UTF-16" : "") ; "*" to keep end-of-lines as is
+	blnOK := !ErrorLevel
+	if (blnOK)
+	{
+		FileRead, strCheck, %strTempFile%
+		blnOK := (!ErrorLevel and strCheck == strAfter)
+	}
+	if (blnOK) and (StrLen(strBefore) or FileExist(strIniFile)) ; file changed by another program or computer since it was read?
+	{
+		FileRead, strCheck, %strIniFile%
+		blnOK := (!ErrorLevel and strCheck == strBefore)
+	}
+	if (blnOK)
+		blnOK := DllCall("MoveFileExW", "WStr", strTempFile, "WStr", strIniFile, "UInt", 0x9) ; MOVEFILE_REPLACE_EXISTING + MOVEFILE_WRITE_THROUGH
+	if !(blnOK)
+		FileDelete, %strTempFile%
+	return blnOK
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 CheckLastSaveIncomplete(strIniFile)
 ;------------------------------------------------------------
 {
@@ -37770,27 +37900,26 @@ TODO
 	;---------------------------------------------------------
 	RenameIniSection(strIniFile, strReplaceThis, strReplaceWithThat)
 	; do not include [] in strReplaceThis and strReplaceWithThat
+	; return true if the section was renamed, false if it does not exist or if the file could not be changed
 	;---------------------------------------------------------
 	{
-		strRegexBefore := "m)^\[" ; m) for multiple lines, ^ anchor to the beginning of a line
-		strRegExAfter := "\]"
+		strRegex := "im`a)^\[" . strReplaceThis . "\][ \t]*$" ; m) for multiple lines, to replace only section names (not favorite content)
 		
-		FileRead, strIniFileContent, %strIniFile%
-		blnSectionExists := RegExMatch(strIniFileContent, strRegexBefore . strReplaceThis . strRegExAfter) ; [ at the beginning of a line
-		
-		if (blnSectionExists)
+		Loop, % g_intIniFileRetries
 		{
-			Sleep, 20 ; safety
-			FileDelete, %strIniFile%
-			Sleep, 20 ; safety
-			
-			; make sure we remplace only section names (not favorite content)
-			strIniFileContentNew := RegExReplace(strIniFileContent, strRegexBefore . strReplaceThis . strRegExAfter, "[" . strReplaceWithThat . "]")
-			
-			FileAppend, %strIniFileContentNew%, %strIniFile%, % (A_IsUnicode ? "UTF-16" : "")
-			Sleep, 20 ; safety
+			if !FileExist(strIniFile)
+				return false
+			FileRead, strIniFileContent, %strIniFile%
+			if !(ErrorLevel)
+			{
+				if !RegExMatch(strIniFileContent, strRegex)
+					return false
+				if IniFileReplace(strIniFile, strIniFileContent, RegExReplace(strIniFileContent, strRegex, "[" . strReplaceWithThat . "]"))
+					return true
+			}
+			Sleep, % g_intIniFileRetryDelay
 		}
-		return blnSectionExists ; used only when loading favorites
+		return false
 	}
 	;---------------------------------------------------------
 	
@@ -38330,7 +38459,13 @@ class Container
 		
 		Loop
 		{
-			strLoadIniLine := o_Settings.ReadIniValue("Favorite" . s_intIniLineLoad, "", "Favorites", s_strIniFile)
+			Loop, % g_intIniFileRetries ; retry if the file is in use by another program
+			{
+				strLoadIniLine := o_Settings.ReadIniValue("Favorite" . s_intIniLineLoad, "", "Favorites", s_strIniFile)
+				if (strLoadIniLine <> "ERROR")
+					break
+				Sleep, % g_intIniFileRetryDelay
+			}
 			
 			if (strLoadIniLine = "ERROR")
 			{
@@ -39729,18 +39864,21 @@ class Container
 	
 	;---------------------------------------------------------
 	SaveFavoritesToIniFile(blnRoot := true)
+	; collect the lines of all favorites in memory, then write them at once in the settings file (and in the file of each changed shared menu)
+	; return an empty string if OK, else the list of files that could not be saved (these files are unchanged)
 	;---------------------------------------------------------
 	{
 		static s_intIniLineSave
 		static s_strIniFile
+		static s_strIniLines ; content of the [Favorites] section
+		
+		strFilesNotSaved := ""
 		
 		if (blnRoot) ; this is first call to the method
 		{
 			s_intIniLineSave := 1
 			s_strIniFile := o_Settings.strIniFile
-			
-			IniDelete, %s_strIniFile%, Favorites-Backup			
-			o_Settings.RenameIniSection(s_strIniFile, "Favorites", "Favorites-Backup") ; to make an undocumented internal backup
+			s_strIniLines := ""
 		}
 		
 		for intKey, oItem in this.SA
@@ -39813,7 +39951,7 @@ class Container
 			strIniLine .= EscapePipes(EncodeSnippet(oItem.AA.strFavoriteNotes)) . "|" ; 40 (encode end-of-lines, tabs and backticks as in snippets)
 			
 			Diag(A_ThisFunc, s_intIniLineSave . " " . oItem.AA.strFavoriteType, "ELAPSED")
-			IniWrite, %strIniLine%, %s_strIniFile%, Favorites-New, % "Favorite" . s_intIniLineSave
+			s_strIniLines .= "Favorite" . s_intIniLineSave . "=" . RegExReplace(strIniLine, "[\r\n]+", " ") . "`r`n" ; end-of-lines are encoded, for safety only
 			s_intIniLineSave++
 			
 			if InStrFavoriteType("Menu|Group|Task", oItem.AA.strFavoriteType)
@@ -39826,38 +39964,48 @@ class Container
 				{
 					intPreviousIniLine := s_intIniLineSave
 					strPreviousIniFile := s_strIniFile
+					strPreviousIniLines := s_strIniLines
 					
 					s_strIniFile := oItem.AA.oSubMenu.AA.strMenuExternalSettingsPath
 					s_intIniLineSave := 1 ; reset to 1 for the external file
+					s_strIniLines := ""
 					
 					o_Settings.BackupIniFile(s_strIniFile, g_blnReplaceSpecialFolderLocationBackup) ; backup external settings ini file, if required
-					IniDelete, %s_strIniFile%, Favorites-Backup
-					o_Settings.RenameIniSection(s_strIniFile, "Favorites", "Favorites-Backup")
 				}
 				
-				oItem.AA.oSubMenu.SaveFavoritesToIniFile(false) ; RECURSIVE false not root
+				strFilesNotSaved .= oItem.AA.oSubMenu.SaveFavoritesToIniFile(false) ; RECURSIVE false not root
 				
 				if (oItem.AA.strFavoriteType = "External")
 				{
-					Sleep, 20 ; for safety
-					o_Settings.RenameIniSection(s_strIniFile, "Favorites-New", "Favorites")
-					strIniDateTimeAfter := ExternalMenuGetModifiedDateTime(s_strIniFile)
-					oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
-					oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedNow := strIniDateTimeAfter
-					oItem.AA.oSubMenu.AA.blnNeedSave := false
-					IniWrite, %strIniDateTimeAfter%, %s_strIniFile%, Global, LastModified
+					if IniFileSaveFavorites(s_strIniFile, s_strIniLines)
+					{
+						strIniDateTimeAfter := ExternalMenuGetModifiedDateTime(s_strIniFile)
+						oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedWhenLoaded := strIniDateTimeAfter
+						oItem.AA.oSubMenu.AA.strMenuExternalLastModifiedNow := strIniDateTimeAfter
+						oItem.AA.oSubMenu.AA.blnNeedSave := false
+						IniWrite, %strIniDateTimeAfter%, %s_strIniFile%, Global, LastModified
+					}
+					else ; keep blnNeedSave true for the next save
+						strFilesNotSaved .= s_strIniFile . "`n"
 					
 					s_strIniFile := strPreviousIniFile
+					s_strIniLines := strPreviousIniLines
 					s_intIniLineSave := intPreviousIniLine
 				}
 			}
 		}
 		
 		Diag(A_ThisFunc, s_intIniLineSave . " Z", "ELAPSED")
-		IniWrite, Z, %s_strIniFile%, Favorites-New, % "Favorite" . s_intIniLineSave ; end of menu marker
+		s_strIniLines .= "Favorite" . s_intIniLineSave . "=Z`r`n" ; end of menu marker
 		s_intIniLineSave++
-		if (blnRoot) ; return to the top container, saving is completed
-			o_Settings.RenameIniSection(s_strIniFile, "Favorites-New", "Favorites")
+		if (blnRoot) ; return to the top container, all lines are ready
+		{
+			if !IniFileSaveFavorites(s_strIniFile, s_strIniLines)
+				strFilesNotSaved .= s_strIniFile . "`n"
+			s_strIniLines := ""
+		}
+		
+		return strFilesNotSaved
 	}
 	;---------------------------------------------------------
 
