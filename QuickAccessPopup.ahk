@@ -37848,7 +37848,12 @@ class Container
 	; returns position of favorite for this container in parent container
 	;------------------------------------------------------------
 	{
-		loop
+		; compare the menu objects first: menu paths loaded from the settings file contain escaped pipes "|" but not the favorites names
+		for intKey, oItem in this.AA.oParentMenu.SA
+			if (oItem.AA.oSubMenu = this)
+				return intKey
+
+		Loop, % this.AA.oParentMenu.SA.Length() ; never loop endlessly if not found
 			if (this.AA.oParentMenu.AA.strMenuPath . g_strMenuPathSeparatorWithSpaces . this.AA.oParentMenu.SA[A_Index].AA.strFavoriteName . ""
 				. (this.AA.oParentMenu.SA[A_Index].AA.strFavoriteType = "Group" ? " " . g_strGroupIndicatorPrefix . g_strGroupIndicatorSuffix : "") = this.AA.strMenuPath)
 				return A_Index
