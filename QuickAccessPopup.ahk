@@ -22069,7 +22069,7 @@ return
 ;------------------------------------------------------------
 GoogleTasksSync:
 GoogleTasksSyncAuto:
-; "Synchronize now" button in the Google Tasks dialog box, or automatic synchronization (timer, see GoogleTasksSyncSchedule)
+; "Sync now" button in the Google Tasks dialog box, or automatic synchronization (timer, see GoogleTasksSyncSchedule)
 ; 1) read the tasks in Google Tasks; 2) apply their changes to the QAP tasks and import the new ones; 3) send the changes made in QAP to Google Tasks
 ; the dialog box is disabled during the synchronization, it also keeps the Customize window disabled
 ;------------------------------------------------------------
