@@ -929,6 +929,7 @@ this["OopsExternalReadOnlyAlertUsernameAdded"] := "Your user name was automatica
 this["OopsExternalSelectType"] := "Please select the Shared menu type in the ""Shared menu"" tab."
 this["OopsExternalUnderExternalError"] := "The following shared menu includes a shared menu:`n~1~`n`nShared menus cannot include shared submenus. Please edit this shared menu to move out its child shared menu."
 this["OopsFavoritesCopied"] := "~1~ favorites copied."
+this["OopsFavoritesNotSaved"] := "Your favorites could not be saved in:`n`n~1~`nThis file is probably in use by another program (for example, a synchronization application). Your previous favorites in this file are unchanged.`n`nYour changes are kept until you quit. Please, open the Customize window and click ""~2~"" to try again."
 this["OopsFavoritesUsageUpdated"] := "Favorites usage data is being updated by a startup background task.`n`nPlease, try again in 15-30 seconds..."
 this["OopsFileAlreadyExists"] := "file already exists"
 this["OopsFileExpandedFrom"] := "Expanded from"
