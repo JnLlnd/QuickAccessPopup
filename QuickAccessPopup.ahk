@@ -5980,6 +5980,7 @@ ComObjError(False) ; we will do our own error handling
 #Include %A_ScriptDir%\QAPtools.ahk ; by Jean Lalonde
 #Include %A_ScriptDir%\Class_LV_Rows.ahk ; https://github.com/Pulover/Class_LV_Rows from Rodolfo U. Batista / Pulover (as of 2020-11-22)
 #Include %A_ScriptDir%\ObjCSV.ahk ; https://github.com/Pulover/Class_LV_Rows from Rodolfo U. Batista / Pulover (as of 2020-11-22)
+#Include %A_ScriptDir%\JSON.ahk ; https://github.com/cocobelgica/AutoHotkey-JSON from cocobelgica (v2.1.3)
 
 ; avoid error message when shortcut destination is missing
 ; see http://ahkscript.org/boards/viewtopic.php?f=5&t=4477&p=25239#p25236
@@ -6119,6 +6120,15 @@ global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage 
 global g_intManageTasksSortBy := 1 ; current "Sort by" choice in Manage Tasks (see TaskSortKey)
 global g_blnManageTasksSortDesc := false ; true if Manage Tasks is sorted in descending order (selecting the same "Sort by" choice again toggles the order)
 global g_strManageTasksButtons :="f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageRemove|f_btnTasksManageClose"
+global g_strGoogleClientId := "" ; identifier of QAP at Google, set in the file included below; Google Tasks is not available in QAP if this file is missing
+global g_strGoogleClientSecret := ""
+#Include *i %A_ScriptDir%\_QAP-google-client.ahk
+global g_strGoogleScope := "https://www.googleapis.com/auth/tasks"
+global g_strGoogleApiUrl := "https://tasks.googleapis.com/tasks/v1/"
+global g_strGoogleTokenKey := "RefreshToken-" . A_ComputerName ; in [GoogleTasks] section, encrypted by Windows for this user, one key by computer because the settings file can be shared between computers
+global g_strGoogleAccessToken := "" ; temporary access, in memory only
+global g_strGoogleAccessTokenExpires := "" ; UTC date-time YYYYMMDDHH24MISS
+global g_intGoogleStatus := 0 ; HTTP status of the last request to Google, 0 if no response
 global g_strGuiMenuSeparator := "----------------" ;  single-line displayed as line separators, allowed in item names
 global g_strGuiMenuSeparatorShort := "---" ;  short single-line displayed as line separators, allowed in item names
 global g_strGuiDoubleLine := "===" ;  double-line displayed in column break and end of menu indicators, allowed in item names
@@ -8668,7 +8678,7 @@ o_Containers.AA["menuBarSpecialSearch"].LoadFavoritesFromTable(saMenuItemsTable)
 o_Containers.AA["menuBarSpecialSearch"].BuildMenu(true) ; true for numeric shortcut already inserted
 
 aaMenuToolsL := o_L.InsertAmpersand(true, "ControlToolTipSearchButton", "DialogExtendedSearch", "DialogSearchSpecial", "GuiQuickLaunchTitle", "MenuRestoreQuickLaunchWindowPosition"
-	, "GuiSearchAndReplaceTitle", "DialogHotkeysManage", "DialogHotstringsManage", "DialogIconsManage", "DialogTasksManage", "MenuRefreshMenu", "MenuResetQAPSpecialDefaultNames", "MenuSuspendHotkeys"
+	, "GuiSearchAndReplaceTitle", "DialogHotkeysManage", "DialogHotstringsManage", "DialogIconsManage", "DialogTasksManage", "DialogGoogleTasks", "MenuRefreshMenu", "MenuResetQAPSpecialDefaultNames", "MenuSuspendHotkeys"
 	, "MenuRestoreSettingsWindowPosition", "ControlToolTipAlwaysOnTopOff", "MenuRestoreAllFonts")
 saMenuItemsTable := Object()
 saMenuItemsTable.Push(["GuiQuickLaunch", aaMenuToolsL["GuiQuickLaunchTitle"] . "`tShift+Ctrl+Q", "", "iconNoIcon"])
@@ -8683,6 +8693,8 @@ saMenuItemsTable.Push(["GuiHotkeysManage", aaMenuToolsL["DialogHotkeysManage"], 
 saMenuItemsTable.Push(["GuiHotkeysManageHotstrings", aaMenuToolsL["DialogHotstringsManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["GuiIconsManage", aaMenuToolsL["DialogIconsManage"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["GuiTasksManage", aaMenuToolsL["DialogTasksManage"], "", "iconNoIcon"])
+if StrLen(g_strGoogleClientId)
+	saMenuItemsTable.Push(["GuiGoogleTasks", aaMenuToolsL["DialogGoogleTasks"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["X"])
 saMenuItemsTable.Push(["RefreshQAPMenu", aaMenuToolsL["MenuRefreshMenu"], "", "iconNoIcon"])
 saMenuItemsTable.Push(["ResetQAPSpecialDefaultNames", aaMenuToolsL["MenuResetQAPSpecialDefaultNames"], "", "iconNoIcon"])
@@ -21871,6 +21883,550 @@ TasksPinnedLocalList()
 	for strKey in g_aaTasksPinnedLocal
 		strList .= strKey . "`n"
 	return strList
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GuiGoogleTasks:
+; Google Tasks dialog box: connect QAP to the user's Google account
+;------------------------------------------------------------
+
+if !(g_blnMenuReady)
+	return
+
+gosub, CheckShowSettings
+
+strGuiTitle := L(o_L["DialogGoogleTasksTitle"], g_strAppNameText, g_strAppVersion)
+Gui, 2:New, +Hwndg_strGui2Hwnd, %strGuiTitle%
+Gui, 2:+Owner1
+Gui, 2:+OwnDialogs
+if (g_blnUseColors)
+	Gui, 2:Color, %g_strGuiWindowColor%
+
+Gui, 2:Font, w600
+Gui, 2:Add, Text, x10 y10 w480, % L(o_L["DialogGoogleTasksAbout"], g_strAppNameText)
+Gui, 2:Font
+Gui, 2:Add, Text, x10 y+10 w480, % L(o_L["DialogGoogleTasksIntro"], g_strAppNameText)
+Gui, 2:Add, Edit, x10 y+15 w480 r10 ReadOnly vf_strGoogleTasksStatus
+
+Gui, 2:Add, Button, x10 y+15 vf_btnGoogleTasksConnect gGoogleTasksConnect, % o_L["DialogGoogleTasksButtonConnect"]
+Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksCheck gGoogleTasksCheck, % o_L["DialogGoogleTasksButtonCheck"]
+Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksDisconnect gGoogleTasksDisconnect, % o_L["DialogGoogleTasksButtonDisconnect"]
+Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksClose g2GuiClose, % o_L["GuiClose"]
+GuiCenterButtons(g_strGui2Hwnd, 10, 5, 20, "f_btnGoogleTasksConnect", "f_btnGoogleTasksCheck", "f_btnGoogleTasksDisconnect", "f_btnGoogleTasksClose")
+Gui, 2:Add, Text
+
+GoogleTasksShowStatus(g_strGui2Hwnd)
+GuiControl, 2:Focus, f_btnGoogleTasksClose
+Gosub, ShowGui2AndDisableGui1
+
+strGuiTitle := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksConnect:
+GoogleTasksCheck:
+GoogleTasksDisconnect:
+; buttons of the Google Tasks dialog box; QAP stays responsive while waiting for Google and the dialog box can be closed (this stops the connection)
+;------------------------------------------------------------
+
+Gui, 2:+OwnDialogs
+strGoogleTasksWindowId := g_strGui2Hwnd ; to detect if the dialog box was closed while waiting
+strGoogleTasksError := ""
+
+if (A_ThisLabel = "GoogleTasksConnect")
+{
+	GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusWaiting"])
+	strGoogleTasksError := GoogleConnect(strGoogleTasksWindowId)
+	if !StrLen(strGoogleTasksError)
+		strGoogleTasksError := GoogleTasksGetLists(strGoogleTasksLists)
+}
+else if (A_ThisLabel = "GoogleTasksCheck")
+{
+	GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusChecking"])
+	strGoogleTasksError := GoogleTasksGetLists(strGoogleTasksLists)
+}
+else ; GoogleTasksDisconnect
+{
+	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogGoogleTasksDisconnectPrompt"], g_strAppNameText)
+	IfMsgBox, Yes
+	{
+		GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusChecking"])
+		GoogleDisconnect()
+	}
+}
+
+GoogleTasksShowStatus(strGoogleTasksWindowId, , strGoogleTasksError, strGoogleTasksLists)
+
+strGoogleTasksWindowId := ""
+strGoogleTasksError := ""
+strGoogleTasksLists := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksShowStatus(strWindowId, strBusy := "", strError := "", strLists := "")
+; update the status and buttons of the Google Tasks dialog box, if it is still open
+; strBusy: message displayed while waiting, with buttons disabled except Close
+;------------------------------------------------------------
+{
+	if !WinExist("ahk_id " . strWindowId) ; dialog box closed while waiting for Google
+		return
+
+	blnConnected := StrLen(GoogleLoadRefreshToken())
+	if StrLen(strBusy)
+		strStatus := strBusy
+	else
+	{
+		strStatus := (StrLen(strError) ? strError . "`r`n`r`n" : "")
+			. o_L[blnConnected ? "DialogGoogleTasksStatusConnected" : "DialogGoogleTasksStatusNotConnected"]
+		if StrLen(strLists)
+			strStatus .= "`r`n`r`n" . o_L["DialogGoogleTasksStatusLists"] . "`r`n" . strLists
+	}
+	GuiControl, 2:, f_strGoogleTasksStatus, %strStatus%
+	GuiControl, % "2:Enable" . (!StrLen(strBusy) and !blnConnected), f_btnGoogleTasksConnect
+	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_btnGoogleTasksCheck
+	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_btnGoogleTasksDisconnect
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksGetLists(ByRef strLists)
+; put the names of the user's lists in strLists, one per line; return an empty string if OK, else an error message
+;------------------------------------------------------------
+{
+	strLists := ""
+	oResponse := GoogleApi("GET", "users/@me/lists?maxResults=100")
+	if !IsObject(oResponse)
+		return oResponse
+	for intIndex, oList in oResponse.items
+		strLists .= "- " . oList.title . "`r`n"
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleConnect(strWindowId)
+; open the Google sign-in page in the default browser and wait for its answer on the loopback address (this computer only)
+; stop waiting if the window strWindowId is closed; return an empty string if connected, else an error message
+;------------------------------------------------------------
+{
+	strVerifier := GoogleRandomString()
+	strState := GoogleRandomString()
+	strChallenge := GoogleSha256Base64Url(strVerifier)
+	if !(StrLen(strVerifier) and StrLen(strState) and StrLen(strChallenge))
+		return L(o_L["DialogGoogleTasksErrorOther"], "bcrypt")
+
+	hSocket := GoogleListenerOpen(intPort)
+	if !(hSocket)
+		return L(o_L["DialogGoogleTasksErrorOther"], "127.0.0.1")
+	strRedirect := "http://127.0.0.1:" . intPort
+
+	strUrl := "https://accounts.google.com/o/oauth2/v2/auth?response_type=code"
+		. "&client_id=" . UriEncode(g_strGoogleClientId)
+		. "&redirect_uri=" . UriEncode(strRedirect)
+		. "&scope=" . UriEncode(g_strGoogleScope)
+		. "&code_challenge=" . strChallenge
+		. "&code_challenge_method=S256&state=" . strState
+		. "&access_type=offline&prompt=consent"
+	Run, %strUrl%, , UseErrorLevel
+	if (ErrorLevel = "ERROR")
+	{
+		GoogleListenerClose(hSocket)
+		return o_L["DialogGoogleTasksErrorBrowser"]
+	}
+
+	strQuery := GoogleListenerWait(hSocket, strState, 300, strWindowId)
+	GoogleListenerClose(hSocket)
+	if !StrLen(strQuery)
+		return o_L["DialogGoogleTasksErrorNoAnswer"]
+	if StrLen(GoogleQueryValue(strQuery, "error"))
+		return L(o_L["DialogGoogleTasksErrorRefused"], GoogleQueryValue(strQuery, "error"))
+
+	return GoogleRequestToken("grant_type=authorization_code&code=" . GoogleQueryValue(strQuery, "code") ; code is still URL encoded
+		. "&redirect_uri=" . UriEncode(strRedirect) . "&code_verifier=" . strVerifier)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleRequestToken(strParameters)
+; exchange an authorization code or a refresh token for an access token; return an empty string if OK, else an error message
+;------------------------------------------------------------
+{
+	strResponse := GoogleHttp("POST", "https://oauth2.googleapis.com/token", strParameters
+		. "&client_id=" . UriEncode(g_strGoogleClientId) . "&client_secret=" . UriEncode(g_strGoogleClientSecret)
+		, "application/x-www-form-urlencoded")
+	try
+		oToken := JSON.Load(strResponse)
+	catch
+		oToken := ""
+	if (g_intGoogleStatus <> 200) or !StrLen(oToken.access_token)
+		return (g_intGoogleStatus = 0 ? o_L["DialogGoogleTasksErrorNetwork"]
+			: (oToken.error = "invalid_grant" ? o_L["DialogGoogleTasksErrorExpired"] ; access expired or removed by the user in his Google account
+			: L(o_L["DialogGoogleTasksErrorOther"], "HTTP " . g_intGoogleStatus . " " . oToken.error)))
+
+	; the user can uncheck the permission on the Google page
+	if StrLen(oToken.scope) and !InStr(" " . oToken.scope . " ", " " . g_strGoogleScope . " ")
+		return o_L["DialogGoogleTasksErrorPermission"]
+
+	g_strGoogleAccessToken := oToken.access_token
+	strExpires := A_NowUTC
+	EnvAdd, strExpires, % oToken.expires_in - 60, Seconds ; renew one minute before
+	g_strGoogleAccessTokenExpires := strExpires
+
+	if StrLen(oToken.refresh_token) ; not always returned when refreshing
+	{
+		strEncrypted := GoogleProtect(oToken.refresh_token)
+		if !StrLen(strEncrypted)
+			return L(o_L["DialogGoogleTasksErrorOther"], "CryptProtectData")
+		IniWrite, %strEncrypted%, % o_Settings.strIniFile, GoogleTasks, %g_strGoogleTokenKey%
+		if (ErrorLevel)
+			return L(o_L["DialogGoogleTasksErrorOther"], o_Settings.strIniFile)
+	}
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleLoadRefreshToken()
+; return the saved refresh token, or empty if not connected on this computer
+;------------------------------------------------------------
+{
+	strEncrypted := o_Settings.ReadIniValue(g_strGoogleTokenKey, " ", "GoogleTasks") ; empty if not found
+	return (StrLen(strEncrypted) ? GoogleUnprotect(strEncrypted) : "")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleDisconnect()
+; revoke the access at Google and forget it on this computer
+;------------------------------------------------------------
+{
+	strToken := GoogleLoadRefreshToken()
+	if StrLen(strToken)
+		GoogleHttp("POST", "https://oauth2.googleapis.com/revoke", "token=" . UriEncode(strToken), "application/x-www-form-urlencoded")
+	IniDelete, % o_Settings.strIniFile, GoogleTasks, %g_strGoogleTokenKey%
+	g_strGoogleAccessToken := ""
+	g_strGoogleAccessTokenExpires := ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleApi(strMethod, strPath, strBody := "")
+; send a request to Google Tasks; return the response object, or the error message (string) if failed; HTTP status in g_intGoogleStatus
+;------------------------------------------------------------
+{
+	if !StrLen(g_strGoogleAccessToken) or (A_NowUTC >= g_strGoogleAccessTokenExpires)
+	{
+		strRefreshToken := GoogleLoadRefreshToken()
+		if !StrLen(strRefreshToken)
+		{
+			g_intGoogleStatus := 0
+			return o_L["DialogGoogleTasksStatusNotConnected"]
+		}
+		strError := GoogleRequestToken("grant_type=refresh_token&refresh_token=" . UriEncode(strRefreshToken))
+		if StrLen(strError)
+			return strError
+	}
+
+	strResponse := GoogleHttp(strMethod, g_strGoogleApiUrl . strPath, strBody, "application/json; charset=utf-8", g_strGoogleAccessToken)
+	try
+		oResponse := JSON.Load(strResponse)
+	catch
+		oResponse := ""
+	if (g_intGoogleStatus < 200 or g_intGoogleStatus > 299)
+		return (g_intGoogleStatus = 0 ? o_L["DialogGoogleTasksErrorNetwork"]
+			: L(o_L["DialogGoogleTasksErrorOther"], "HTTP " . g_intGoogleStatus . " " . oResponse.error.message))
+	return oResponse
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleHttp(strMethod, strUrl, strBody, strContentType, strAccessToken := "")
+; send an asynchronous request and return the response text (empty on error or after 30 seconds); HTTP status in g_intGoogleStatus
+; waiting with Sleep keeps the app responsive
+;------------------------------------------------------------
+{
+	g_intGoogleStatus := 0
+	try
+	{
+		oHttp := ComObjCreate("WinHttp.WinHttpRequest.5.1")
+		oHttp.Open(strMethod, strUrl, true) ; true for async
+		if StrLen(strAccessToken)
+			oHttp.SetRequestHeader("Authorization", "Bearer " . strAccessToken)
+		if (strMethod <> "GET" and strMethod <> "DELETE")
+		{
+			oHttp.SetRequestHeader("Content-Type", strContentType)
+			oHttp.Send(strBody)
+		}
+		else
+			oHttp.Send()
+		if (A_LastError) ; COM errors do not stop the script (see ComObjError), check them after the calls
+			return ""
+		intStart := A_TickCount
+		Loop
+		{
+			blnReceived := oHttp.WaitForResponse(0)
+			if (A_LastError) ; for example no network
+				return ""
+			if (blnReceived)
+				break
+			if (A_TickCount - intStart > 30000)
+			{
+				oHttp.Abort()
+				return ""
+			}
+			Sleep, 50
+		}
+		g_intGoogleStatus := oHttp.Status
+		return oHttp.ResponseText
+	}
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleListenerOpen(ByRef intPort)
+; listen on 127.0.0.1 only (no firewall alert), on a free port chosen by Windows; return the socket or 0
+;------------------------------------------------------------
+{
+	static s_hModule := 0
+	if !(s_hModule)
+		s_hModule := DllCall("LoadLibrary", "Str", "Ws2_32.dll", "Ptr") ; keep it loaded between calls
+
+	VarSetCapacity(varWsaData, 512, 0)
+	if DllCall("Ws2_32\WSAStartup", "UShort", 0x0202, "Ptr", &varWsaData)
+		return 0
+	hSocket := DllCall("Ws2_32\socket", "Int", 2, "Int", 1, "Int", 6, "Ptr") ; AF_INET, SOCK_STREAM, IPPROTO_TCP
+	if (hSocket = -1)
+	{
+		DllCall("Ws2_32\WSACleanup")
+		return 0
+	}
+
+	VarSetCapacity(varAddress, 16, 0) ; sockaddr_in
+	NumPut(2, varAddress, 0, "UShort") ; AF_INET, port 0 for any free port
+	NumPut(0x0100007F, varAddress, 4, "UInt") ; 127.0.0.1 in network order
+	intLength := 16
+	intNonBlocking := 1
+	if DllCall("Ws2_32\bind", "Ptr", hSocket, "Ptr", &varAddress, "Int", 16)
+		or DllCall("Ws2_32\listen", "Ptr", hSocket, "Int", 5)
+		or DllCall("Ws2_32\getsockname", "Ptr", hSocket, "Ptr", &varAddress, "Int*", intLength)
+		or DllCall("Ws2_32\ioctlsocket", "Ptr", hSocket, "UInt", 0x8004667E, "UInt*", intNonBlocking) ; FIONBIO
+	{
+		GoogleListenerClose(hSocket)
+		return 0
+	}
+	intPort := (NumGet(varAddress, 2, "UChar") << 8) | NumGet(varAddress, 3, "UChar")
+	return hSocket
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleListenerClose(hSocket)
+;------------------------------------------------------------
+{
+	DllCall("Ws2_32\closesocket", "Ptr", hSocket)
+	DllCall("Ws2_32\WSACleanup")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleListenerWait(hSocket, strState, intTimeoutSeconds, strWindowId)
+; wait for the answer of the sign-in page, ignoring other requests (favicon, wrong state)
+; return its query string, or empty if none or if the window strWindowId was closed
+;------------------------------------------------------------
+{
+	intStart := A_TickCount
+	while (A_TickCount - intStart < intTimeoutSeconds * 1000) and WinExist("ahk_id " . strWindowId)
+	{
+		hClient := DllCall("Ws2_32\accept", "Ptr", hSocket, "Ptr", 0, "Ptr", 0, "Ptr")
+		if (hClient = -1) ; no connection yet
+		{
+			Sleep, 100
+			continue
+		}
+
+		; read the request headers; browsers can open a connection without sending anything
+		strRequest := ""
+		intClientStart := A_TickCount
+		VarSetCapacity(varBuffer, 8192, 0)
+		while (A_TickCount - intClientStart < 2000) and !InStr(strRequest, "`r`n`r`n") and (StrLen(strRequest) < 32768)
+		{
+			intReceived := DllCall("Ws2_32\recv", "Ptr", hClient, "Ptr", &varBuffer, "Int", 8192, "Int", 0)
+			if (intReceived > 0)
+				strRequest .= StrGet(&varBuffer, intReceived, "CP0")
+			else if (intReceived = 0) ; closed by the browser
+				break
+			else
+				Sleep, 20
+		}
+
+		strQuery := ""
+		if RegExMatch(strRequest, "^GET /\?(\S*) HTTP/", strMatch) and (GoogleQueryValue(strMatch1, "state") == strState)
+			and (StrLen(GoogleQueryValue(strMatch1, "code")) or StrLen(GoogleQueryValue(strMatch1, "error")))
+			strQuery := strMatch1
+
+		if StrLen(strQuery)
+			GoogleListenerRespond(hClient, "200 OK", StrLen(GoogleQueryValue(strQuery, "error"))
+				? L(o_L["DialogGoogleTasksPageNotConnected"], g_strAppNameText)
+				: L(o_L["DialogGoogleTasksPageConnected"], g_strAppNameText))
+		else if StrLen(strRequest)
+			GoogleListenerRespond(hClient, "404 Not Found", "Not found")
+		DllCall("Ws2_32\closesocket", "Ptr", hClient)
+		if StrLen(strQuery)
+			return strQuery
+	}
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleListenerRespond(hClient, strStatus, strText)
+;------------------------------------------------------------
+{
+	strHtml := "<!DOCTYPE html><html><head><meta charset=""utf-8""><title>" . g_strAppNameText . "</title></head>"
+		. "<body style=""font-family:Segoe UI,sans-serif;margin:3em""><p>" . strText . "</p></body></html>"
+	intLength := StrPut(strHtml, "UTF-8") - 1
+	strResponse := "HTTP/1.1 " . strStatus . "`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: " . intLength
+		. "`r`nCache-Control: no-store`r`nReferrer-Policy: no-referrer`r`nConnection: close`r`n`r`n" . strHtml
+	intSize := StrPut(strResponse, "UTF-8")
+	VarSetCapacity(varResponse, intSize, 0)
+	StrPut(strResponse, &varResponse, intSize, "UTF-8")
+	DllCall("Ws2_32\send", "Ptr", hClient, "Ptr", &varResponse, "Int", intSize - 1, "Int", 0)
+	DllCall("Ws2_32\shutdown", "Ptr", hClient, "Int", 1) ; SD_SEND, let the browser receive the page before closing
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleQueryValue(strQuery, strName)
+; return the value (still URL encoded) of a parameter in a query string
+;------------------------------------------------------------
+{
+	return (RegExMatch(strQuery, "(?:^|&)" . strName . "=([^&]*)", strMatch) ? strMatch1 : "")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleRandomString()
+; return 32 cryptographically random bytes in base64url (43 characters), or empty if failed
+;------------------------------------------------------------
+{
+	VarSetCapacity(varRandom, 32, 0)
+	if DllCall("bcrypt\BCryptGenRandom", "Ptr", 0, "Ptr", &varRandom, "UInt", 32, "UInt", 2, "UInt") ; BCRYPT_USE_SYSTEM_PREFERRED_RNG
+		return ""
+	return GoogleBase64Url(GoogleBase64Encode(&varRandom, 32))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSha256Base64Url(strText)
+; return the SHA-256 hash of an ASCII text in base64url (PKCE code challenge), or empty if failed
+;------------------------------------------------------------
+{
+	intSize := StrPut(strText, "UTF-8")
+	VarSetCapacity(varText, intSize, 0)
+	StrPut(strText, &varText, intSize, "UTF-8")
+	VarSetCapacity(varHash, 32, 0)
+	hAlgorithm := 0
+	hHash := 0
+	intError := DllCall("bcrypt\BCryptOpenAlgorithmProvider", "Ptr*", hAlgorithm, "WStr", "SHA256", "Ptr", 0, "UInt", 0, "UInt")
+		or DllCall("bcrypt\BCryptCreateHash", "Ptr", hAlgorithm, "Ptr*", hHash, "Ptr", 0, "UInt", 0, "Ptr", 0, "UInt", 0, "UInt", 0, "UInt")
+		or DllCall("bcrypt\BCryptHashData", "Ptr", hHash, "Ptr", &varText, "UInt", intSize - 1, "UInt", 0, "UInt")
+		or DllCall("bcrypt\BCryptFinishHash", "Ptr", hHash, "Ptr", &varHash, "UInt", 32, "UInt", 0, "UInt")
+	if (hHash)
+		DllCall("bcrypt\BCryptDestroyHash", "Ptr", hHash)
+	if (hAlgorithm)
+		DllCall("bcrypt\BCryptCloseAlgorithmProvider", "Ptr", hAlgorithm, "UInt", 0)
+	if (intError)
+		return ""
+	return GoogleBase64Url(GoogleBase64Encode(&varHash, 32))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleBase64Encode(ptrData, intSize)
+;------------------------------------------------------------
+{
+	intLength := 0
+	DllCall("crypt32\CryptBinaryToStringW", "Ptr", ptrData, "UInt", intSize, "UInt", 0x40000001, "Ptr", 0, "UInt*", intLength) ; base64 without end-of-line
+	VarSetCapacity(strBase64, intLength * 2, 0)
+	DllCall("crypt32\CryptBinaryToStringW", "Ptr", ptrData, "UInt", intSize, "UInt", 0x40000001, "Str", strBase64, "UInt*", intLength)
+	return strBase64
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleBase64Url(strBase64)
+;------------------------------------------------------------
+{
+	return StrReplace(StrReplace(StrReplace(strBase64, "+", "-"), "/", "_"), "=")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleProtect(strText)
+; encrypt a text for the current Windows user on this computer (DPAPI); return it in base64, or empty if failed
+;------------------------------------------------------------
+{
+	intSize := StrPut(strText, "UTF-8")
+	VarSetCapacity(varText, intSize, 0)
+	StrPut(strText, &varText, intSize, "UTF-8")
+	VarSetCapacity(varIn, A_PtrSize * 2, 0) ; DATA_BLOB
+	VarSetCapacity(varOut, A_PtrSize * 2, 0)
+	NumPut(intSize, varIn, 0, "UInt")
+	NumPut(&varText, varIn, A_PtrSize, "Ptr")
+	if !DllCall("crypt32\CryptProtectData", "Ptr", &varIn, "Ptr", 0, "Ptr", 0, "Ptr", 0, "Ptr", 0, "UInt", 1, "Ptr", &varOut) ; CRYPTPROTECT_UI_FORBIDDEN
+		return ""
+	strEncrypted := GoogleBase64Encode(NumGet(varOut, A_PtrSize, "Ptr"), NumGet(varOut, 0, "UInt"))
+	DllCall("LocalFree", "Ptr", NumGet(varOut, A_PtrSize, "Ptr"))
+	return strEncrypted
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleUnprotect(strEncrypted)
+; decrypt a text encrypted by GoogleProtect; return empty if failed (for example encrypted on another computer)
+;------------------------------------------------------------
+{
+	intSize := 0
+	if !DllCall("crypt32\CryptStringToBinaryW", "WStr", strEncrypted, "UInt", 0, "UInt", 1, "Ptr", 0, "UInt*", intSize, "Ptr", 0, "Ptr", 0)
+		return ""
+	VarSetCapacity(varData, intSize, 0)
+	DllCall("crypt32\CryptStringToBinaryW", "WStr", strEncrypted, "UInt", 0, "UInt", 1, "Ptr", &varData, "UInt*", intSize, "Ptr", 0, "Ptr", 0)
+	VarSetCapacity(varIn, A_PtrSize * 2, 0)
+	VarSetCapacity(varOut, A_PtrSize * 2, 0)
+	NumPut(intSize, varIn, 0, "UInt")
+	NumPut(&varData, varIn, A_PtrSize, "Ptr")
+	if !DllCall("crypt32\CryptUnprotectData", "Ptr", &varIn, "Ptr", 0, "Ptr", 0, "Ptr", 0, "Ptr", 0, "UInt", 1, "Ptr", &varOut)
+		return ""
+	strText := StrGet(NumGet(varOut, A_PtrSize, "Ptr"), "UTF-8") ; null-terminated when encrypted
+	DllCall("LocalFree", "Ptr", NumGet(varOut, A_PtrSize, "Ptr"))
+	return strText
 }
 ;------------------------------------------------------------
 
