@@ -32,6 +32,15 @@ HISTORY
 =======
 
 Version: 12.5 (2026-12-19)
+
+Faster popup
+- show the popup from dynamic menus kept in RAM, and refresh those menus in the background
+- new ini value DynamicMenusRefreshIntervalSec (default 10; 0 restores refresh when the popup opens)
+- while the popup is open, refresh dynamic submenus in place
+- do not activate the file manager before the popup; activate the stored window when a navigate item is chosen
+- new ini value ShowWaitCursor (default 1); the wait cursor stays off on the popup and its background refreshes
+- launch Directory Opus /info queries without the Windows AppStarting cursor
+- optional ini value PopupTimingLog (default 0) writes click-path timings to QAP-timing.log
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -5973,6 +5982,7 @@ arrVar	refactror pseudo-array to simple array
 ListLines, Off
 DetectHiddenWindows, On ; On required for button centering function GuiCenterButtons
 SendMode, Input
+SetBatchLines, -1
 StringCaseSense, Off
 ComObjError(False) ; we will do our own error handling
 
@@ -5986,7 +5996,7 @@ ComObjError(False) ; we will do our own error handling
 DllCall("SetErrorMode", "uint", SEM_FAILCRITICALERRORS := 1)
 
 ; make sure the default system mouse pointer are used after a QAP reload
-SetCursor(false)
+SetCursor(false, "", true)
 
 ;---------------------------------
 ; App Name
@@ -6097,6 +6107,48 @@ global g_blnChangeShortcutInProgress := false
 global g_blnChangeHotstringInProgress := false
 global g_blnChangeIconInProgress := false
 global g_blnSearchAndReplaceInProgress := false
+global g_blnPopupMenuOpen := false
+global g_blnDynamicMenusRefreshInProgress := false
+global g_blnDynamicMenusBackgroundRefresh := false
+global g_strClipboardMenuCache := ""
+global g_blnClipboardMenuCacheReady := false
+global g_strDOpusFavoritesCacheStamp := ""
+global g_strSwitchMenuCacheStamp := ""
+global g_blnSwitchMenuCacheReady := false
+global g_strRecentMenusCacheStamp := ""
+global g_aaPopularMenusCacheStamp := Object()
+global g_strDrivesMenuCacheStamp := ""
+global g_strLastActionsMenuCacheStamp := ""
+global g_strTCHotlistCacheStamp := ""
+global g_ptrPopupSubmenuRefreshCallback := 0
+global g_intPopupSubmenuRefreshTimerId := 1363624241
+global g_intPopupSubmenuRefreshStep := 0
+global g_intPopupSubmenuRefreshWait := 0
+global g_blnPopupSubmenuRefreshDone := true
+global g_blnPopupDOpusListersPending := false
+global g_blnPopupDOpusListersStarted := false
+global g_blnPopupDOpusListersTimedOut := false
+global g_blnPopupClipboardBusy := false
+global g_blnPopupSubmenuRefreshWaiting := false
+global g_blnHasAdaptiveMenus := false
+global g_strAdaptiveMenusCacheStamp := ""
+global g_blnChangeFolderInDialogAlertRead := ""
+global g_blnShowWaitCursor := true
+global g_blnNoWaitCursor := false
+global g_intNoWaitCursor := 0
+global g_blnPopupTimingLog := false
+global g_intPopupTimingFreq := 0
+global g_intPopupTimingStart := 0
+global g_intPopupTimingLast := 0
+global g_strPopupTimingMarks := ""
+global g_blnPopupTimingActive := false
+global g_intPopupTimingLabel := 0
+global g_blnPopupTimingAwaitingShow := false
+global g_intPopupTimingShowStart := 0
+global g_intPopupTimingMenuVisible := 0
+global g_strPopupTimingMenuMsg := ""
+global g_ptrPopupMenuVisibleCallback := 0
+global g_intPopupMenuVisibleTimerId := 1363624242
 
 global g_saSubmenuStackPrev := Object() ; simple array of previous menus objects opened in gui
 global g_saSubmenuStackNext := Object() ; simple array of menus objects opened then closes using the Previous arrow
@@ -6427,6 +6479,23 @@ o_Settings.ReadIniOption("MenuAdvanced", "blnRefreshQAPMenuDebugBeep", "RefreshQ
 if (o_Settings.MenuAdvanced.intRefreshQAPMenuIntervalSec.IniValue > 0)
 	SetTimer, RefreshQAPMenuScheduled, % o_Settings.MenuAdvanced.intRefreshQAPMenuIntervalSec.IniValue * 1000
 
+; Refresh dynamic menus in the background instead of on the hotkey path.
+; Missing key defaults to 10 seconds. 0 restores the original refresh-before-show behaviour.
+o_Settings.ReadIniOption("MenuAdvanced", "intDynamicMenusRefreshIntervalSec", "DynamicMenusRefreshIntervalSec", 10, "MenuAdvanced")
+if (o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue < 0)
+	o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue := 10
+
+; Wait cursor. Default 1. 0 never replaces the system cursors.
+; Popup, background refresh, and in-menu refresh still suppress it when this is 1.
+o_Settings.ReadIniOption("MenuAdvanced", "blnShowWaitCursor", "ShowWaitCursor", 1, "MenuAdvanced")
+g_blnShowWaitCursor := (o_Settings.MenuAdvanced.blnShowWaitCursor.IniValue = 1)
+
+; Opt-in click-path timing. Default 0. Written to QAP-timing.log in the working folder.
+o_Settings.ReadIniOption("MenuAdvanced", "blnPopupTimingLog", "PopupTimingLog", 0, "MenuAdvanced")
+g_blnPopupTimingLog := (o_Settings.MenuAdvanced.blnPopupTimingLog.IniValue = 1)
+if (g_blnPopupTimingLog)
+	DllCall("QueryPerformanceFrequency", "Int64*", g_intPopupTimingFreq)
+
 ;---------------------------------
 ; Init SQLite database to collect recent items
 
@@ -6467,6 +6536,8 @@ if (o_Settings.LaunchAdvanced.blnRefreshWindowsAppsListAtStartup.IniValue)
 
 ;---------------------------------
 g_blnMenuReady := true
+
+Gosub, InitDynamicMenusBackgroundRefresh
 
 Gosub, SetTrayMenuIcon
 
@@ -6531,6 +6602,15 @@ OnMessage(0x2224, "REPLY_QAPISRUNNING")
 ; - SendMessage sent by QAPmessenger.exe after execution of the requested action from Explorer context menu
 ; - SendMessage sent by QuickClipboardEditor.exe after execution of the requested action from QAP
 OnMessage(0x4a, "RECEIVE_MESSENGER")
+
+; Menu, Show blocks until the popup closes. These messages arrive when the menu loop starts,
+; so the timing log can record how long the Show call took to put the menu on screen.
+; 0x0116 WM_INITMENU, 0x0117 WM_INITMENUPOPUP, 0x0211 WM_ENTERMENULOOP.
+; AutoHotkey v1 does not run OnMessage callbacks while a menu is displayed, so a fast
+; Win32 timer also records the moment the menu window (#32768) appears.
+OnMessage(0x116, "PopupTimingMenuVisible")
+OnMessage(0x117, "PopupTimingMenuVisible")
+OnMessage(0x211, "PopupTimingMenuVisible")
 
 ; Create a mutex to allow Inno Setup to detect if FP is running before uninstall or update
 DllCall("CreateMutex", "uint", 0, "int", false, "str", g_strAppNameFile . "Mutex")
@@ -7745,6 +7825,7 @@ else
 
 	if (o_MainMenu.LoadFavoritesFromIniFile() <> "EOM")
 	{
+		SetCursor(false)
 		OnExit ; disable exit subroutine
 		ExitApp
 	}
@@ -8317,6 +8398,8 @@ return
 CleanUpBeforeExit:
 ;-----------------------------------------------------------
 
+SetCursor(false) ; restore only if this run changed the system cursor
+
 ; if (o_Settings.Launch.blnDiagMode.IniValue)
 	; Diag("ListLines", ScriptInfo("ListLines"), "")
 
@@ -8798,9 +8881,7 @@ PopularFilesMenuShortcut:
 if !(g_blnUsageDbEnabled)
 	return
 
-SetCursor(true, "wait")
-
-Gosub, RefreshPopularMenus
+RefreshDynamicMenuIfNeeded("RefreshPopularMenus")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -8842,6 +8923,9 @@ loop, parse, % "Folders|Files", |
 	o_MetadataRecordSet.Next(o_MetadataRow)
 	strMenuItemsList := o_MetadataRow[1] ; first (and only) field is PopularFoldersMenuData or PopularFilesMenuData
 	o_MetadataRecordSet.Free()
+	if (g_blnDynamicMenusBackgroundRefresh and g_aaPopularMenusCacheStamp.HasKey(strFoldersOrFiles) and (g_aaPopularMenusCacheStamp[strFoldersOrFiles] = strMenuItemsList))
+		continue
+	g_aaPopularMenusCacheStamp[strFoldersOrFiles] := strMenuItemsList
 	
 	; for each line in strMenuItemsList: 1) Frequent Folders/Files|2) Name/Location|3) Action|4) Icon
 	; example: Frequent Folders|E:\Dropbox\AutoHotkey\QuickAccessPopup|Folder|iconFolder
@@ -8887,9 +8971,7 @@ return
 ClipboardMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshClipboardMenu
+RefreshDynamicMenuIfNeeded("RefreshClipboardMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -8907,8 +8989,20 @@ RefreshClipboardMenu:
 ;------------------------------------------------------------
 
 if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Clipboard}") ; we don't have this QAP feature in at least one menu
-	or !ClipboardIsFree(A_ThisLabel, intClipboardLength)
 	return
+if !ClipboardIsFree(A_ThisLabel, intClipboardLength)
+{
+	if (g_blnPopupMenuOpen)
+		g_blnPopupClipboardBusy := true
+	return
+}
+g_blnPopupClipboardBusy := false
+
+if (g_blnDynamicMenusBackgroundRefresh and g_blnClipboardMenuCacheReady and (Clipboard = g_strClipboardMenuCache))
+	return
+g_blnPopupClipboardBusy := false
+g_strClipboardMenuCache := Clipboard
+g_blnClipboardMenuCacheReady := true
 
 ; Diag(A_ThisLabel, "", "START")
 
@@ -9049,9 +9143,7 @@ return
 DrivesMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshDrivesMenu
+RefreshDynamicMenuIfNeeded("RefreshDrivesMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9089,6 +9181,10 @@ if (g_blnUsageDbEnabled) ; use SQLite usage database
 else ; get data directly from Windows (with variable response time)
 	gosub, GetDrivesMenuListRefresh ; update g_strMenuItemsListDrives
 
+if (g_blnDynamicMenusBackgroundRefresh and (g_strMenuItemsListDrives = g_strDrivesMenuCacheStamp) and StrLen(g_strDrivesMenuCacheStamp))
+	return
+g_strDrivesMenuCacheStamp := g_strMenuItemsListDrives
+
 ; prepare data for new Container
 saMenuItemsTable := Object()
 Loop, Parse, g_strMenuItemsListDrives, `n
@@ -9122,9 +9218,7 @@ RecentFoldersMenuShortcut:
 RecentFilesMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshRecentItemsMenus
+RefreshDynamicMenuIfNeeded("RefreshRecentItemsMenus")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9169,6 +9263,10 @@ if (g_blnUsageDbEnabled) ; use SQLite usage database
 else ; get data directly from Windows (with variable response time)
 	gosub, GetMenusListRecentItemsRefresh ; update g_strMenuItemsListRecentFolders and g_strMenuItemsListRecentFiles
 
+if (g_blnDynamicMenusBackgroundRefresh and (g_strRecentMenusCacheStamp = g_strMenuItemsListRecentFolders . "`n" . g_strMenuItemsListRecentFiles) and StrLen(g_strRecentMenusCacheStamp))
+	return
+g_strRecentMenusCacheStamp := g_strMenuItemsListRecentFolders . "`n" . g_strMenuItemsListRecentFiles
+
 Loop, Parse, % "Folders|Files", |
 	if (o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Recent " . A_LoopField . "}")) ; {Recent Folders} and {Recent Files}
 	{
@@ -9210,9 +9308,7 @@ return
 ReopenFolderMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshReopenFolderMenu
+RefreshDynamicMenuIfNeeded("RefreshReopenFolderMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9229,9 +9325,7 @@ return
 RepeatLastActionsShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshLastActionsMenu
+RefreshDynamicMenuIfNeeded("RefreshLastActionsMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9248,9 +9342,11 @@ return
 ContainerInGuiShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshDynamicMenus
+if !DynamicMenusUseCache()
+{
+	SetCursor(true, "wait")
+	Gosub, RefreshDynamicMenus
+}
 Gosub, RefreshContainerInGuiFromShortcut
 
 Gosub, SetMenuPosition
@@ -9270,9 +9366,7 @@ SwitchFolderMenuShortcut:
 SwitchAppMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshSwitchFolderOrAppMenu
+RefreshDynamicMenuIfNeeded("RefreshSwitchFolderOrAppMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9308,6 +9402,8 @@ if !(o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Current Folders}") or MenuHasSw
 if (o_FileManagers.P_intActiveFileManager = 2) ; DirectoryOpus
 {
 	Gosub, RefreshDOpusListersListText ; update g_strDOpusListText
+	if (g_blnPopupMenuOpen and g_blnPopupDOpusListersPending)
+		return ; popup refresh will retry after dopusrt writes the listers file
 	saDOpusListers := CollectDOpusListersList(g_strDOpusListText) ; list all listers, excluding special folders like Recycle Bin
 }
 else if (o_FileManagers.P_intActiveFileManager = 3) ; Total Commander
@@ -9432,6 +9528,13 @@ if ((A_ThisLabel <> "RefreshReopenFolderMenu")
 	saSwitchAppTable := Object()
 }
 
+; Skip the icon lookup and menu rebuild when the open-window list has not changed.
+strSwitchMenuCacheStamp := ""
+for intIndex, aaFolderOrApp in saFoldersAndAppsList
+	strSwitchMenuCacheStamp .= aaFolderOrApp.strWindowType . "|" . aaFolderOrApp.strWindowId . "|" . aaFolderOrApp.strName . "|" . aaFolderOrApp.strLocationURL . "`n"
+if (g_blnDynamicMenusBackgroundRefresh and (A_ThisLabel <> "RefreshSwitchForMultipleAdd") and (strSwitchMenuCacheStamp = g_strSwitchMenuCacheStamp) and g_blnSwitchMenuCacheReady)
+	return
+
 ; Build menu
 
 Critical, On
@@ -9508,6 +9611,9 @@ if (A_ThisLabel <> "RefreshReopenFolderMenu")
 o_Containers.AA[o_L["MenuCurrentFolders"]].LoadFavoritesFromTable(saCurrentFoldersTable)
 o_Containers.AA[o_L["MenuCurrentFolders"]].BuildMenu()
 
+g_strSwitchMenuCacheStamp := strSwitchMenuCacheStamp
+g_blnSwitchMenuCacheReady := true
+
 Critical, Off
 
 saDOpusListers := ""
@@ -9552,16 +9658,44 @@ RefreshDOpusSelectedListText:
 
 strDOpusTempFile := g_strTempDir .  "\dopus-" . (A_ThisLabel = "RefreshDOpusListersListText" ? "listers" : "selected") . "-list.txt"
 
+; While the popup is open, reuse a listers file already requested for this popup and never Sleep:
+; AHK Sleep pumps messages and can steal clicks from the open menu.
+if (g_blnPopupMenuOpen and (A_ThisLabel = "RefreshDOpusListersListText") and g_blnPopupDOpusListersStarted and FileExist(strDOpusTempFile))
+{
+	FileRead, g_strDOpusListText, %strDOpusTempFile%
+	g_blnPopupDOpusListersPending := false
+	strDOpusTempFile := ""
+	return
+}
+
 FileDelete, %strDOpusTempFile%
 o_FileManagers.SA[2].RunDOpusRt("/info", strDOpusTempFile, "," . (A_ThisLabel = "RefreshDOpusListersListText" ? "paths" : "listsel")) ; list opened listers or selected files in a text file
-loop, 10
-	if FileExist(strDOpusTempFile)
-		Break
-	else
-		Sleep, 50 ; was 10 and had some gliches with FP - is 50 enough?
+if (g_blnPopupMenuOpen)
+{
+	if (A_ThisLabel = "RefreshDOpusListersListText")
+		g_blnPopupDOpusListersStarted := true
+	if !FileExist(strDOpusTempFile) and !g_blnPopupDOpusListersTimedOut
+	{
+		if (A_ThisLabel = "RefreshDOpusListersListText")
+			g_blnPopupDOpusListersPending := true
+		strDOpusTempFile := ""
+		return
+	}
+}
+else
+{
+	loop, 10
+		if FileExist(strDOpusTempFile)
+			Break
+		else
+			Sleep, 50 ; was 10 and had some gliches with FP - is 50 enough?
+}
 
 if (A_ThisLabel = "RefreshDOpusListersListText")
+{
 	FileRead, g_strDOpusListText, %strDOpusTempFile%
+	g_blnPopupDOpusListersPending := false
+}
 else ; RefreshDOpusSelectedListText
 	FileRead, g_strDOpusSelectedListText, %strDOpusTempFile%
 	
@@ -9753,9 +9887,7 @@ CollectExplorers(pExplorers)
 TotalCommanderHotlistMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshTotalCommanderHotlist
+RefreshDynamicMenuIfNeeded("RefreshTotalCommanderHotlist")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9783,6 +9915,12 @@ if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{TC Directory hotlist}")
 
 If o_FileManagers.SA[3].TotalCommanderDirMenuFileExist() ; TotalCommander DirMenu file exists
 {
+	FileGetTime, strTCHotlistTime, % g_aaFileManagerTotalCommander.strTCDirMenuFileExpanded
+	strTCHotlistCacheStamp := strTCHotlistTime . "|" . o_Settings.ReadIniValue("MenuHideChar", " ", "Configuration", g_aaFileManagerTotalCommander.strTCIniFileExpanded)
+	if (g_blnDynamicMenusBackgroundRefresh and (strTCHotlistCacheStamp = g_strTCHotlistCacheStamp) and StrLen(g_strTCHotlistCacheStamp))
+		return
+	g_strTCHotlistCacheStamp := strTCHotlistCacheStamp
+
 	; character for hidden menu item - read at each refresh because it can be changed or disabled anytime
 	strMenuHideChar := o_Settings.ReadIniValue("MenuHideChar", " ", "Configuration", g_aaFileManagerTotalCommander.strTCIniFileExpanded) ; empty by default
 	o_Containers.AA[o_L["TCMenuName"]].LoadTCFavoritesFromIniFile(g_aaFileManagerTotalCommander.strTCDirMenuFileExpanded, true
@@ -9801,9 +9939,7 @@ return
 DirectoryOpusFavoritesMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshDirectoryOpusFavorites
+RefreshDynamicMenuIfNeeded("RefreshDirectoryOpusFavorites")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9829,6 +9965,15 @@ if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{DOpus Favorites}")
 
 If FileExist(o_FileManagers.SA[2].AA.strDirectoryOpusFavoritesFile) ; Directory Opus favorites file exists
 {
+	FileGetTime, strDOpusFavoritesTime, % o_FileManagers.SA[2].AA.strDirectoryOpusFavoritesFile
+	FileGetTime, strDOpusLayoutsTime, % o_FileManagers.SA[2].AA.strDirectoryOpusLayoutsFile
+	FileGetTime, strDOpusAliasTime, % o_FileManagers.SA[2].AA.strDirectoryOpusAliasFile
+	strDOpusFavoritesCacheStamp := strDOpusFavoritesTime . "|" . strDOpusLayoutsTime . "|" . strDOpusAliasTime
+		. "|" . g_aaFileManagerDirectoryOpus.blnFileManagerDirectoryOpusShowLayouts . "|" . g_aaFileManagerDirectoryOpus.blnFileManagerDirectoryOpusShowAlias
+	if (g_blnDynamicMenusBackgroundRefresh and (strDOpusFavoritesCacheStamp = g_strDOpusFavoritesCacheStamp) and StrLen(g_strDOpusFavoritesCacheStamp))
+		return
+	g_strDOpusFavoritesCacheStamp := strDOpusFavoritesCacheStamp
+
 	global xmlDirectoryOpusXML := New XML("xml")
 	o_Containers.AA[o_L["DOpusMenuName"]].LoadDirectoryOpusFavoritesFromXML(g_aaFileManagerDirectoryOpus.strDirectoryOpusFavoritesFile) ; RECURSIVE
 	
@@ -9879,6 +10024,10 @@ RefreshLastActionsMenu:
 if !(o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Last Actions}")) ; we don't have this QAP features in at least one menu
 	or !StrLen(g_strLastActionsOrderedKeys) ; we don't have actions to repeat
 	return
+
+if (g_blnDynamicMenusBackgroundRefresh and (g_strLastActionsOrderedKeys = g_strLastActionsMenuCacheStamp) and StrLen(g_strLastActionsMenuCacheStamp))
+	return
+g_strLastActionsMenuCacheStamp := g_strLastActionsOrderedKeys
 
 ; Diag(A_ThisLabel, "", "START")
 
@@ -9943,9 +10092,40 @@ RefreshAdaptiveMenus:
 RefreshAdaptiveMenusFromShortcut:
 ;------------------------------------------------------------
 
+if (A_ThisLabel = "RefreshAdaptiveMenusFromShortcut")
+	g_strAdaptiveMenusCacheStamp := ""
+
+if !(g_blnHasAdaptiveMenus)
+	return
+
+; Adaptive items depend on the window under the mouse. Rebuild only when that target changed.
+strAdaptiveMenusCacheStamp := g_strTargetWinId . "|" . g_strTargetClass . "|" . g_strTargetWinTitle . "|" . g_strTargetProcessName . "|" . g_strTargetControl . "|" . g_strTargetControlId
+if DynamicMenusUseCache() and (strAdaptiveMenusCacheStamp = g_strAdaptiveMenusCacheStamp) and StrLen(g_strAdaptiveMenusCacheStamp)
+	return
+
 for strMenuName, oContainer in o_Containers.AA
 	if (oContainer.AA.blnIsAdaptiveMenu)
 		o_Containers.AA[strMenuName].BuildMenu()
+
+g_strAdaptiveMenusCacheStamp := strAdaptiveMenusCacheStamp
+strAdaptiveMenusCacheStamp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshAdaptiveMenuPresence:
+;------------------------------------------------------------
+
+g_blnHasAdaptiveMenus := false
+g_strAdaptiveMenusCacheStamp := ""
+for strMenuName, oContainer in o_Containers.AA
+	if (oContainer.AA.blnIsAdaptiveMenu)
+	{
+		g_blnHasAdaptiveMenus := true
+		break
+	}
 
 return
 ;------------------------------------------------------------
@@ -10023,6 +10203,7 @@ g_intNbLiveFolderItemsMax := o_Settings.MenuAdvanced.intNbLiveFolderItemsMax.Ini
 if InStr(A_ThisLabel, "WithStatus")
 	SetCursor(true, "wait") ; set wait cursor during building menu, was ToolTip, % o_L["ToolTipBuilding"]
 o_MainMenu.BuildMenu(, (InStr(A_ThisLabel, "Init") or InStr(A_ThisLabel, "ManualRefresh"))) ; recurse for submenus, last param for blnInitOrManualRefresh
+Gosub, RefreshAdaptiveMenuPresence
 if InStr(A_ThisLabel, "WithStatus")
 	SetCursor(false)
 
@@ -10197,6 +10378,8 @@ if (A_ThisLabel <> "RefreshQAPMenuExternalOnly")
 SetTrayIconRefreshing(false)
 g_blnMenuReady := true
 g_blnRefreshQAPMenuInProgress := false
+if DynamicMenusUseCache()
+	Gosub, RefreshDynamicMenus
 
 if (o_Settings.MenuAdvanced.blnRefreshQAPMenuDebugBeep.IniValue)
 	SoundBeep, 440
@@ -12054,6 +12237,7 @@ g_blnGroupChanged := false
 Gosub, 2GuiClose
 
 g_blnMenuReady := true
+Gosub, InitDynamicMenusBackgroundRefresh
 
 strLanguageCodePrev := ""
 strThemePrev := ""
@@ -13479,6 +13663,8 @@ if SearchIsVisible()
 	if (o_MenuInGui.AA.intCurrentSortColumn and A_ThisLabel = "LoadFavoritesInGui") ; not if UpdateSearchResultContainer or ReorderFavoritesInGui
 	{
 		Gosub, GuiSortSearchResult ; will call ReorderFavoritesInGui to LoadInGui again with o_MenuInGui sorted
+		if (o_MenuInGui.AA.strMenuPath = "{BrokenLinks}")
+			SetCursor(false)
 		return ; and exit this instance
 	}
 	
@@ -22239,6 +22425,7 @@ if (A_ThisLabel = "GuiSaveAndStayFavorites") ; update object of menu in gui
 Gosub, BuildMainMenuWithStatus ; only here we load hotkeys, when user save favorites
 
 g_blnMenuReady := true
+Gosub, InitDynamicMenusBackgroundRefresh
 
 if (A_ThisLabel = "GuiSaveAndStayFavorites")
 	Gosub, GuiShowFromGuiSettings
@@ -23712,9 +23899,21 @@ LaunchFromTrayIcon:			; g_strTargetWinId set empty (not required)
 LaunchFromAlternativeMenu:	; g_strTargetWinId set by AlternativeHotkeyMouse/AlternativeHotkeyKeyboard
 ;------------------------------------------------------------
 
+PopupTimingBegin("label_entry", false)
+NoWaitCursorBegin()
+
+; Hotkey threads start with the auto-execute defaults. Keep the popup path off the 100 ms WinDelay.
+SetWinDelay, -1
+SetControlDelay, -1
+
 if SettingsUnsaved()
 	if SettingsNotSavedReturn()
+	{
+		PopupTimingCancel()
+		NoWaitCursorEnd()
 		return
+	}
+PopupTimingMark("settings_unsaved")
 
 intTries := 1
 while (!g_blnMenuReady or g_blnChangeShortcutInProgress or g_blnChangeHotstringInProgress or g_blnChangeIconInProgress)
@@ -23729,8 +23928,13 @@ while (!g_blnMenuReady or g_blnChangeShortcutInProgress or g_blnChangeHotstringI
 		if InStr(A_ThisLabel, "FromMsg")
 			break ; continue anyway (assuming the menu is ready #### reconsider)
 		else
+		{
+			PopupTimingCancel()
+			NoWaitCursorEnd()
 			return ; wait for up to 1 second and abort
+		}
 }
+PopupTimingMark("menu_ready_wait")
 
 g_strMenuTriggerLabel := A_ThisLabel
 
@@ -23739,15 +23943,19 @@ Diag(g_strMenuTriggerLabel, "", "START-SHOW")
 if (g_blnGetWinInfo)
 {
 	gosub, GetWinInfo2Clippoard
+	PopupTimingCancel()
+	NoWaitCursorEnd()
 	return
 }
 
-SetCursor(true, "wait")
+if !DynamicMenusUseCache()
+	SetCursor(true, "wait")
 
 g_blnAlternativeMenu := (g_strMenuTriggerLabel = "LaunchFromAlternativeMenu")
 g_blnLaunchFromTrayIcon := (g_strMenuTriggerLabel = "LaunchFromTrayIcon") ; make sure it is initialized true or false
 
 Gosub, SetMenuPosition
+PopupTimingMark("menu_position")
 
 if !(g_blnAlternativeMenu)
 	g_strAlternativeMenu := "" ; delete from previous call to Alternative key, else keep what was set in OpenAlternativeMenu
@@ -23767,27 +23975,24 @@ else if (g_strMenuTriggerLabel = "LaunchFromReopenMenu")
 else
 	g_strHotkeyTypeDetected := SubStr(g_strMenuTriggerLabel, 1, InStr(g_strMenuTriggerLabel, "Hotkey") - 1) ; "Navigate" or "Launch"
 
-if InStr(g_strMenuTriggerLabel, "Mouse")
-	and (WindowIsExplorer(g_strTargetClass) or WindowIsDirectoryOpus(g_strTargetClass) or WindowIsQAPconnect(g_strTargetWinId)
-		or (WindowIsTotalCommander(g_strTargetClass) and g_strHotkeyTypeDetected = "Navigate"))
-{
-	; to make sure the file manager under the mouse become active
-    ; until v11.5.7 was:
-	; Click
-    ; replaced with:
-    MouseGetPos, , , strWinID
-    WinActivate, ahk_id %strWinID%
-	Sleep, 20
-}
+; Do not activate the file manager before the popup. WinActivate/WinWait can block for
+; 100 ms or more when that window is not already in front. The window id stored at click
+; time is kept, and the target is activated only if the user picks an item.
+PopupTimingMark("file_manager_activate")
 
 ; refresh the dynamic menus before showing the main menu
-Gosub, RefreshDynamicMenus
+; when DynamicMenusRefreshIntervalSec > 0, show menus already kept in RAM and only rebuild click-time adaptive menus
+Gosub, RefreshDynamicMenusForPopup
+PopupTimingMark(g_blnHasAdaptiveMenus ? "adaptive_menus_and_icons" : "adaptive_menus_skipped")
 ToolTip ; clear tooltip after refresh
+PopupTimingMark("tooltip_clear")
 
 if !StrLen(g_strShowMenu) ; init if triggered by QAPmessenger (see NavigateFromMsg and LaunchFromMsg)
 	g_strShowMenu := o_L["MainMenuName"]
+PopupTimingMark("show_menu_name")
 
-SetCursor(false) 
+SetCursor(false)
+PopupTimingMark("cursor_restore")
 
 ; o_FileManagers.CopyClassStructure() ; #### used in dev to copy class structure to clipboard
 
@@ -23795,13 +24000,32 @@ if InStr(g_strMenuTriggerLabel, "Keyboard") and (o_Settings.MenuAdvanced.intMove
 {
 	MouseMove, % g_intMenuPosX + 5, % g_intMenuPosY + 5
 	sleep, % o_Settings.MenuAdvanced.intMovePointerAfterHotkeyKeyboard.IniValue ; duration in ms of pause before showing the menu
+	PopupTimingMark("keyboard_pointer_pause")
 }
 
+g_blnPopupMenuOpen := true
+Gosub, StartPopupSubmenuRefresh
+PopupTimingMark("submenu_refresh_arm")
+PopupTimingMark("before_menu_show")
+if (g_blnPopupTimingLog) and (g_blnPopupTimingActive)
+{
+	g_intPopupTimingMenuVisible := 0
+	g_strPopupTimingMenuMsg := ""
+	g_blnPopupTimingAwaitingShow := true
+	Gosub, StartPopupMenuVisibleWatch
+	g_intPopupTimingShowStart := PopupTimingNow()
+}
 Menu, %g_strShowMenu%, Show, %g_intMenuPosX%, %g_intMenuPosY% ; at mouse pointer if option 1, 20x20 offset of active window if option 2 and fix location if option 3
+g_blnPopupTimingAwaitingShow := false
+DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId)
+PopupTimingWrite()
+g_blnPopupMenuOpen := false
+Gosub, FinishPopupSubmenuRefresh
 
 g_strShowMenu := ""
 strWinID := ""
 
+NoWaitCursorEnd()
 return
 ;------------------------------------------------------------
 
@@ -23816,9 +24040,12 @@ Gosub, RefreshTotalCommanderHotlist
 Gosub, RefreshDirectoryOpusFavorites
 Gosub, RefreshLastActionsMenu
 Gosub, RefreshContainerInGui
-Gosub, RefreshAdaptiveMenus
+if !(g_blnDynamicMenusBackgroundRefresh)
+	Gosub, RefreshAdaptiveMenus
 
-if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue)
+; attached menus must be current before the main popup is shown
+; in cache mode, also keep detached Recent/Popular/Drives menus warm in RAM
+if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue or DynamicMenusUseCache())
 {
 	Gosub, RefreshPopularMenus
 	Gosub, RefreshRecentItemsMenus
@@ -23826,6 +24053,451 @@ if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue)
 }
 
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusForPopup:
+;------------------------------------------------------------
+
+if DynamicMenusUseCache()
+	Gosub, RefreshAdaptiveMenus ; conditions depend on the window under the mouse / active at click time
+else
+	Gosub, RefreshDynamicMenus
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+InitDynamicMenusBackgroundRefresh:
+;------------------------------------------------------------
+
+if DynamicMenusUseCache()
+{
+	Gosub, ClearDynamicMenusCache
+	Gosub, RefreshDynamicMenusBackground
+	SetTimer, RefreshDynamicMenusBackground, % o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue * 1000
+}
+else
+	SetTimer, RefreshDynamicMenusBackground, Off
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusBackground:
+;------------------------------------------------------------
+
+if !(g_blnMenuReady)
+	or SettingsUnsaved()
+	or g_blnRefreshQAPMenuInProgress
+	or g_blnPopupMenuOpen
+	or !g_blnPopupSubmenuRefreshDone
+	or g_blnDynamicMenusRefreshInProgress
+	or g_blnChangeShortcutInProgress
+	or g_blnChangeHotstringInProgress
+	or g_blnChangeIconInProgress
+	or WinExist("ahk_class #32768") ; a popup menu is currently displayed
+{
+	return
+}
+
+g_blnDynamicMenusRefreshInProgress := true
+g_blnDynamicMenusBackgroundRefresh := true
+NoWaitCursorBegin()
+Gosub, RefreshDynamicMenus
+NoWaitCursorEnd()
+g_blnDynamicMenusBackgroundRefresh := false
+g_blnDynamicMenusRefreshInProgress := false
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+DynamicMenusUseCache()
+;------------------------------------------------------------
+{
+	global
+	return (o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue > 0)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+ClearDynamicMenusCache:
+;------------------------------------------------------------
+
+g_strClipboardMenuCache := ""
+g_blnClipboardMenuCacheReady := false
+g_strDOpusFavoritesCacheStamp := ""
+g_strSwitchMenuCacheStamp := ""
+g_blnSwitchMenuCacheReady := false
+g_strRecentMenusCacheStamp := ""
+g_aaPopularMenusCacheStamp := Object()
+g_strDrivesMenuCacheStamp := ""
+g_strLastActionsMenuCacheStamp := ""
+g_strTCHotlistCacheStamp := ""
+
+return
+;------------------------------------------------------------
+
+
+
+;------------------------------------------------------------
+StartPopupSubmenuRefresh:
+; AHK v1.1.37 SetTimer does not run while Menu, Show is modal. A Win32 timer callback does.
+;------------------------------------------------------------
+
+if !DynamicMenusUseCache()
+	return
+
+g_intPopupSubmenuRefreshStep := 1
+g_intPopupSubmenuRefreshWait := 0
+g_blnPopupSubmenuRefreshDone := false
+g_blnPopupDOpusListersPending := false
+g_blnPopupDOpusListersStarted := false
+g_blnPopupDOpusListersTimedOut := false
+g_blnPopupClipboardBusy := false
+
+if !(g_ptrPopupSubmenuRefreshCallback)
+	g_ptrPopupSubmenuRefreshCallback := RegisterCallback("PopupSubmenuRefreshCallback", "F", 4)
+if !(g_ptrPopupSubmenuRefreshCallback)
+{
+	g_blnPopupSubmenuRefreshDone := true
+	return
+}
+
+; Delay the first tick so the cached main menu can paint before any refresh work starts.
+DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 80, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+FinishPopupSubmenuRefresh:
+;------------------------------------------------------------
+
+DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId)
+
+if DynamicMenusUseCache() and !g_blnPopupSubmenuRefreshDone
+	SetTimer, RefreshDynamicMenusAfterPopup, -200
+else
+	g_blnPopupSubmenuRefreshDone := true
+
+g_blnPopupDOpusListersPending := false
+g_blnPopupDOpusListersStarted := false
+g_blnPopupDOpusListersTimedOut := false
+g_blnPopupClipboardBusy := false
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusAfterPopup:
+;------------------------------------------------------------
+
+g_blnPopupSubmenuRefreshDone := true
+Gosub, RefreshDynamicMenusBackground
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusWhilePopupOpen:
+; Refresh one dynamic submenu. The main menu is left untouched.
+; Sets g_blnPopupSubmenuRefreshWaiting when this step should be retried.
+;------------------------------------------------------------
+
+g_blnPopupSubmenuRefreshWaiting := false
+
+if (g_intPopupSubmenuRefreshStep = 1)
+{
+	Gosub, RefreshSwitchFolderOrAppMenu
+	if (g_blnPopupDOpusListersPending)
+		g_blnPopupSubmenuRefreshWaiting := true
+}
+else if (g_intPopupSubmenuRefreshStep = 2)
+{
+	Gosub, RefreshClipboardMenu
+	if (g_blnPopupClipboardBusy)
+		g_blnPopupSubmenuRefreshWaiting := true
+}
+else if (g_intPopupSubmenuRefreshStep = 3)
+	Gosub, RefreshTotalCommanderHotlist
+else if (g_intPopupSubmenuRefreshStep = 4)
+	Gosub, RefreshDirectoryOpusFavorites
+else if (g_intPopupSubmenuRefreshStep = 5)
+	Gosub, RefreshLastActionsMenu
+else if (g_intPopupSubmenuRefreshStep = 6)
+{
+	if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue or DynamicMenusUseCache())
+	{
+		Gosub, RefreshPopularMenus
+		Gosub, RefreshRecentItemsMenus
+		Gosub, RefreshDrivesMenu
+	}
+}
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupSubmenuRefreshCallback(hWnd, uMsg, idEvent, dwTime)
+; Win32 TimerProc. Fast mode is required because AHK cannot start a new thread while Menu, Show is modal.
+;------------------------------------------------------------
+{
+	global
+
+	Critical
+	DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId)
+
+	if !(g_blnPopupMenuOpen) or g_blnPopupSubmenuRefreshDone
+		return 0
+
+	if !(g_blnMenuReady) or SettingsUnsaved() or g_blnRefreshQAPMenuInProgress or g_blnDynamicMenusRefreshInProgress
+	{
+		DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 50, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+		return 0
+	}
+
+	g_blnDynamicMenusRefreshInProgress := true
+	g_blnDynamicMenusBackgroundRefresh := true
+	NoWaitCursorBegin()
+	Gosub, RefreshDynamicMenusWhilePopupOpen
+	NoWaitCursorEnd()
+	g_blnDynamicMenusBackgroundRefresh := false
+	g_blnDynamicMenusRefreshInProgress := false
+
+	if !(g_blnPopupMenuOpen)
+		return 0
+
+	if (g_blnPopupSubmenuRefreshWaiting)
+	{
+		g_intPopupSubmenuRefreshWait += 1
+		if (g_intPopupSubmenuRefreshWait < 12)
+		{
+			DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 50, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+			return 0
+		}
+
+		; Stop waiting and finish this step with whatever data is already available.
+		if (g_intPopupSubmenuRefreshStep = 1)
+		{
+			g_blnPopupDOpusListersTimedOut := true
+			g_blnPopupDOpusListersPending := false
+			g_intPopupSubmenuRefreshWait := 0
+			DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 20, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+			return 0
+		}
+		g_blnPopupClipboardBusy := false
+	}
+
+	g_intPopupSubmenuRefreshStep += 1
+	g_intPopupSubmenuRefreshWait := 0
+
+	if (g_intPopupSubmenuRefreshStep > 6)
+	{
+		g_blnPopupSubmenuRefreshDone := true
+		return 0
+	}
+
+	DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 20, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+	return 0
+}
+;------------------------------------------------------------
+
+
+
+;------------------------------------------------------------
+PopupTimingNow()
+;------------------------------------------------------------
+{
+	intCounter := 0
+	DllCall("QueryPerformanceCounter", "Int64*", intCounter)
+	return intCounter
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingMs(intFrom, intTo)
+;------------------------------------------------------------
+{
+	global g_intPopupTimingFreq
+	if !(g_intPopupTimingFreq)
+		return 0
+	return Round((intTo - intFrom) * 1000 / g_intPopupTimingFreq, 3)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingBegin(strStep, blnReset)
+; MButton fires on button down. This build has no KeyWait, hold, or double-click wait on the middle button.
+; The first stamp is the hotkey condition, which is the earliest point QAP code runs for that click.
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingLog)
+		return
+
+	if (blnReset or !g_blnPopupTimingActive)
+	{
+		g_intPopupTimingStart := PopupTimingNow()
+		g_intPopupTimingLast := g_intPopupTimingStart
+		g_intPopupTimingLabel := g_intPopupTimingStart
+		g_strPopupTimingMarks := ""
+		g_blnPopupTimingActive := true
+	}
+	PopupTimingMark(strStep)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingMark(strStep)
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingLog) or !(g_blnPopupTimingActive)
+		return
+
+	intNow := PopupTimingNow()
+	if (strStep = "label_entry")
+		g_intPopupTimingLabel := intNow
+	g_strPopupTimingMarks .= strStep . "=" . PopupTimingMs(g_intPopupTimingLast, intNow) . " "
+	g_intPopupTimingLast := intNow
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingWrite()
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingLog) or !(g_blnPopupTimingActive)
+		return
+
+	intNow := PopupTimingNow()
+	intVisible := (g_intPopupTimingMenuVisible ? g_intPopupTimingMenuVisible : (g_intPopupTimingShowStart ? g_intPopupTimingShowStart : intNow))
+	strMenuShow := "hook_missed"
+	if (g_intPopupTimingShowStart and g_intPopupTimingMenuVisible)
+		strMenuShow := PopupTimingMs(g_intPopupTimingShowStart, g_intPopupTimingMenuVisible)
+	FormatTime, strNow, %A_Now%, yyyy-MM-dd HH:mm:ss
+	strLine := strNow . "." . A_MSec
+		. " trigger=" . g_strMenuTriggerLabel
+		. " class=" . g_strTargetClass
+		. " total_ms=" . PopupTimingMs(g_intPopupTimingStart, intVisible)
+		. " pre_show_ms=" . PopupTimingMs(g_intPopupTimingStart, (g_intPopupTimingShowStart ? g_intPopupTimingShowStart : intNow))
+		. " menu_show_call=" . strMenuShow
+		. " menu_msg=" . (StrLen(g_strPopupTimingMenuMsg) ? g_strPopupTimingMenuMsg : "none")
+		. " pre_label_ms=" . PopupTimingMs(g_intPopupTimingStart, g_intPopupTimingLabel)
+		. " mbutton_wait=none"
+		. " | " . g_strPopupTimingMarks
+	FileAppend, % strLine . "`n", % A_WorkingDir . "\QAP-timing.log", UTF-8
+	g_blnPopupTimingActive := false
+	g_intPopupTimingShowStart := 0
+	g_intPopupTimingMenuVisible := 0
+	g_strPopupTimingMenuMsg := ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingCancel()
+;------------------------------------------------------------
+{
+	global
+	g_blnPopupTimingActive := false
+	g_blnPopupTimingAwaitingShow := false
+	DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId)
+	g_strPopupTimingMarks := ""
+	g_intPopupTimingShowStart := 0
+	g_intPopupTimingMenuVisible := 0
+	g_strPopupTimingMenuMsg := ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingMenuVisible(wParam, lParam, msg, hwnd)
+; OnMessage hook for the menu-loop messages. AutoHotkey v1 treats Menu, Show as
+; absolutely uninterruptible, so this callback may not run until the menu closes.
+; StartPopupMenuVisibleWatch covers that case.
+;------------------------------------------------------------
+{
+	if (msg = 0x211)
+		strMsg := "WM_ENTERMENULOOP"
+	else if (msg = 0x117)
+		strMsg := "WM_INITMENUPOPUP"
+	else
+		strMsg := "WM_INITMENU"
+	PopupTimingNoteMenuVisible(strMsg)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingNoteMenuVisible(strMsg)
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingAwaitingShow)
+		return
+
+	g_intPopupTimingMenuVisible := PopupTimingNow()
+	g_strPopupTimingMenuMsg := strMsg
+	g_blnPopupTimingAwaitingShow := false
+	DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+StartPopupMenuVisibleWatch:
+; Fast Win32 timer. RegisterCallback fast mode runs while Menu, Show is modal.
+;------------------------------------------------------------
+
+if !(g_ptrPopupMenuVisibleCallback)
+	g_ptrPopupMenuVisibleCallback := RegisterCallback("PopupMenuVisibleCallback", "F", 4)
+if (g_ptrPopupMenuVisibleCallback)
+	DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId, "UInt", 10, "Ptr", g_ptrPopupMenuVisibleCallback)
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupMenuVisibleCallback(hWnd, uMsg, idEvent, dwTime)
+;------------------------------------------------------------
+{
+	Critical
+	if DllCall("FindWindow", "Str", "#32768", "Ptr", 0, "Ptr")
+		PopupTimingNoteMenuVisible("menu_window")
+	return 0
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenuIfNeeded(strRefreshLabel)
+; used by detached dynamic-menu shortcuts: refresh now only when cache mode is off
+;------------------------------------------------------------
+{
+	if !DynamicMenusUseCache()
+	{
+		SetCursor(true, "wait")
+		Gosub, %strRefreshLabel%
+	}
+}
 ;------------------------------------------------------------
 
 
@@ -23899,6 +24571,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 ;------------------------------------------------------------
 {
 	global ; sets g_strTargetWinId, g_strTargetControl, g_strTargetClass
+	PopupTimingBegin("can_navigate", true)
 	if (o_Settings.Launch.blnDiagMode.IniValue)
 	{
 		CoordMode, Tooltip, Screen
@@ -23907,6 +24580,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	
 	; Mouse hotkey (.P_strAhkHotkey is NavigateOrLaunchHotkeyMouse value in ini file)
 	SetTargetWinInfo(strMouseOrKeyboard = o_PopupHotkeyNavigateOrLaunchHotkeyMouse.P_strAhkHotkey)
+	PopupTimingMark("target_window")
 
 	Diag(A_ThisFunc, "g_strTargetClass", g_strTargetClass)
 	Diag(A_ThisFunc, "blnExclusionMouseListWhitelist", o_Settings.MenuPopup.blnExclusionMouseListWhitelist.IniValue
@@ -23952,7 +24626,9 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	; check if we will show the "change folder alert" before opening the selected favorite, if the favorite is a folder
 	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId))
 	{
-		blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
+		if (g_blnChangeFolderInDialogAlertRead = "")
+			g_blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
+		blnChangeFolderInDialogAlertRead := g_blnChangeFolderInDialogAlertRead
 		g_blnShowChangeFolderInDialogAlert := !(blnChangeFolderInDialogAlertRead)
 	}
 	else
@@ -23966,6 +24642,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	Diag(A_ThisFunc, "blnChangeFolderInDialogAlertRead", blnChangeFolderInDialogAlertRead)
 	Diag(A_ThisFunc, "g_blnShowChangeFolderInDialogAlert", g_blnShowChangeFolderInDialogAlert)
 	Diag(A_ThisFunc, "blnCanNavigate-final", blnCanNavigate)
+	PopupTimingMark("can_navigate_checks")
 	return blnCanNavigate
 }
 ;------------------------------------------------------------
@@ -23976,6 +24653,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 ;------------------------------------------------------------
 {
 	global
+	PopupTimingBegin("can_launch", false)
 	if (o_Settings.Launch.blnDiagMode.IniValue)
 	{
 		CoordMode, Tooltip, Screen
@@ -24009,19 +24687,24 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 			blnCanLaunch := true
 		
 		if !(blnCanLaunch) ; stop if cannot launch
+		{
+			PopupTimingMark("can_launch_checks")
 			return false
+		}
 	}
 	; else continue if trigger is keyboard or if blnCanLaunch is true
 
 	if WindowIsTray(g_strTargetClass)
 	{
 		Diag(A_ThisFunc, "return-3 (taskbar)", o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue)
+		PopupTimingMark("can_launch_checks")
 		return o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue
 	}
 
 	if WindowIsTreeview(g_strTargetWinId)
 	{
 		Diag(A_ThisFunc, "return-4 (treeview)", false)
+		PopupTimingMark("can_launch_checks")
 		return false
 	}
 	
@@ -24031,12 +24714,14 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 	; code executed only for keyboard trigger (for mouse trigger, it was processed above)
 	{
 		Diag(A_ThisFunc, "return-5 (dialog excluded))", false)
+		PopupTimingMark("can_launch_checks")
 		return false
 	}
 	
 	; else we can launch (or not launch if blnExclusionMouseListWhitelist)
 	
 	Diag(A_ThisFunc, "return-6 (final))", !o_Settings.MenuPopup.blnExclusionMouseListWhitelist.IniValue)
+	PopupTimingMark("can_launch_checks")
 	if (strMouseOrKeyboard = o_PopupHotkeyNavigateOrLaunchHotkeyMouse.P_strAhkHotkey) ; if hotkey is mouse
 		return true ; conditions checked above four mouse trigger, no exclusion, return true
 	else
@@ -24049,6 +24734,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 CanHotkeyTrigger()
 ;------------------------------------------------------------
 {
+	PopupTimingBegin("can_hotkey_trigger", false)
 	if (o_Settings.Launch.blnDiagMode.IniValue)
 	{
 		CoordMode, Tooltip, Screen
@@ -24056,6 +24742,7 @@ CanHotkeyTrigger()
 	}
 	
 	SetTargetWinInfo(false) ; refresh g_strTargetClass, g_strTargetWinId, g_strTargetControl and g_strTargetWinTitle
+	PopupTimingMark("target_window")
 	
 	if StrLen(o_Settings.LaunchAdvanced.strHotkeyTriggerExclusionList.IniValue)
 	{
@@ -24067,10 +24754,14 @@ CanHotkeyTrigger()
 		if (o_Settings.Launch.blnDiagMode.IniValue)
 			Tooltip, % A_Now . " Window: " . g_strTargetClass .  " blnCanTrigger: " . blnCanTrigger . " Condition """ . o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListApp 
 				. """ blnExclusionMouseListWhitelist : " . o_Settings.MenuPopup.blnExclusionMouseListWhitelist.IniValue, -600, 10, 20
+		PopupTimingMark("can_hotkey_trigger_checks")
 		return blnCanTrigger
 	}
 	else ; no condition, hotkey can trigger
+	{
+		PopupTimingMark("can_hotkey_trigger_checks")
 		return true
+	}
 		
 }
 ;------------------------------------------------------------
@@ -24554,6 +25245,7 @@ Diag(A_ThisLabel, "g_strHotkeyTypeDetected-1", g_strHotkeyTypeDetected)
 
 ; if a menu open from an hotkey, refresh dynamic menus
 if o_ThisFavorite.IsContainer() and InStr("OpenFavoriteFromShortcut|OpenFavoriteFromHotstring|", g_strOpenFavoriteLabel . "|") ; include end marker
+	and !DynamicMenusUseCache()
 	o_ThisFavorite.AA.oSubMenu.RefreshDynamicMenus()
 
 ; before opening the favorite, check if we show the "change folder alert" before opening the selected favorite, if the favorite is a folder or special
@@ -24566,7 +25258,10 @@ if (g_blnShowChangeFolderInDialogAlert and InStrFavoriteType("Folder|Special", o
 		return
 	}
 	IfMsgBox, No
+	{
 		IniWrite, 1, % o_Settings.strIniFile, Global, ChangeFolderInDialogAlertRead
+		g_blnChangeFolderInDialogAlertRead := 1
+	}
 }
 
 ; process Alternative menu keyboard modifiers
@@ -24611,6 +25306,15 @@ Diag(A_ThisLabel, "g_strHotkeyTypeDetected-3", g_strHotkeyTypeDetected)
 Diag(A_ThisLabel, "o_ThisFavorite.OpenFavorite", "BEFORE")
 Diag(A_ThisLabel, "g_strTargetWinId", g_strTargetWinId)
 Diag(A_ThisLabel, "g_strTargetClass", g_strTargetClass)
+
+; The popup no longer activates the file manager before it is shown. Activate the window
+; stored at click time only now, when a navigate item was chosen. The mouse may have moved
+; onto the menu, so this uses the stored id rather than the window under the cursor.
+if (g_strHotkeyTypeDetected = "Navigate") and StrLen(g_strTargetWinId)
+	and (WindowIsExplorer(g_strTargetClass) or WindowIsDirectoryOpus(g_strTargetClass) or WindowIsQAPconnect(g_strTargetWinId)
+		or WindowIsTotalCommander(g_strTargetClass))
+	if (WinExist("A") <> g_strTargetWinId)
+		WinActivate, ahk_id %g_strTargetWinId%
 
 o_ThisFavorite.OpenFavorite(g_strMenuTriggerLabel, g_strOpenFavoriteLabel, g_strTargetWinId, g_strHotkeyTypeDetected) ; returns intResult not used here
 
@@ -24729,7 +25433,7 @@ if InStr("OpenFavoriteFromShortcut|OpenFavoriteFromHotstring|", g_strOpenFavorit
 		{
 			loop, % saMenu.MaxIndex()
 			; this scans only this menu, not its submenu - QAP features needing to be refreshed may be in submenu...
-				if (saMenu[A_Index].AA.strFavoriteType = "QAP")
+				if (saMenu[A_Index].AA.strFavoriteType = "QAP") and !DynamicMenusUseCache()
 					if (saMenu[A_Index].AA.strFavoriteLocation = "{Clipboard}")
 						Gosub, RefreshClipboardMenu
 					else if InStr("{Switch Folder or App}|{Switch Folder}|{Switch App}|{Current Folders}", saMenu[A_Index].strFavoriteLocation)
@@ -27927,7 +28631,8 @@ return
 GuiQuickLaunch:
 ;------------------------------------------------------------
 
-Gosub, RefreshRecentItemsMenus
+if !DynamicMenusUseCache()
+	Gosub, RefreshRecentItemsMenus
 
 intListViewWidth := 180 ; minimal width
 g_intQuickLaunchGuiMinWidth := intListViewWidth + 6 ; (2 x 3 pixels margins)
@@ -30311,7 +31016,61 @@ IsProcessElevated(ProcessID)
 
 
 ;------------------------------------------------------------
-SetCursor(blnOnOff, strCursorName := "")
+RunNoFeedback(strCommandLine)
+; Launch a process without the Windows AppStarting arrow+hourglass cursor.
+; Used for helper queries on the popup and background-refresh paths, not for favorites.
+;------------------------------------------------------------
+{
+	intStartupInfo := (A_PtrSize = 8 ? 104 : 68)
+	intFlags := (A_PtrSize = 8 ? 60 : 44)
+	intShowWindow := (A_PtrSize = 8 ? 64 : 48)
+	intProcessInfo := (A_PtrSize = 8 ? 24 : 16)
+
+	VarSetCapacity(si, intStartupInfo, 0)
+	NumPut(intStartupInfo, si, 0, "UInt")
+	NumPut(0x80 | 0x01, si, intFlags, "UInt") ; STARTF_FORCEOFFFEEDBACK | STARTF_USESHOWWINDOW
+	NumPut(0, si, intShowWindow, "UShort") ; SW_HIDE
+
+	VarSetCapacity(pi, intProcessInfo, 0)
+	VarSetCapacity(cmd, (StrLen(strCommandLine) + 1) * 2, 0)
+	StrPut(strCommandLine, &cmd, "UTF-16")
+
+	if !DllCall("CreateProcessW", "Ptr", 0, "Ptr", &cmd, "Ptr", 0, "Ptr", 0, "Int", 0
+		, "UInt", 0x08000000, "Ptr", 0, "Ptr", 0, "Ptr", &si, "Ptr", &pi, "Int")
+		return false
+
+	DllCall("CloseHandle", "Ptr", NumGet(pi, 0, "Ptr"))
+	DllCall("CloseHandle", "Ptr", NumGet(pi, A_PtrSize, "Ptr"))
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NoWaitCursorBegin()
+;------------------------------------------------------------
+{
+	global
+	g_intNoWaitCursor += 1
+	g_blnNoWaitCursor := true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NoWaitCursorEnd()
+;------------------------------------------------------------
+{
+	global
+	if (g_intNoWaitCursor > 0)
+		g_intNoWaitCursor -= 1
+	g_blnNoWaitCursor := (g_intNoWaitCursor > 0)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+SetCursor(blnOnOff, strCursorName := "", blnForce := false)
 ; from Gio in https://autohotkey.com/boards/viewtopic.php?f=5&t=13284
 ; cursors list: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsystemcursor
 ; wait 32514 / hand 32649 / appstarting 32650 / whatsthis 32651
@@ -30321,6 +31080,11 @@ SetCursor(blnOnOff, strCursorName := "")
 	static s_oWaitCursor
 	
 	if (blnOnOff)
+	{
+		; ShowWaitCursor=0 never changes the system cursors.
+		; g_blnNoWaitCursor suppresses the wait cursor on popup and refresh paths even when ShowWaitCursor=1.
+		if !(g_blnShowWaitCursor) or g_blnNoWaitCursor
+			return
 		if (s_blnCursorWaitAlreadyOn)
 			return
 		else
@@ -30342,18 +31106,23 @@ SetCursor(blnOnOff, strCursorName := "")
 
 			; And then we set all the default system cursors to be our choosen cursor. CopyImage is necessary as SetSystemCursor destroys the cursor we pass to it after using it.
 			strCursors := "32650,32512,32515,32649,32651,32513,32648,32646,32643,32645,32642,32644,32516,32514"
+			; Mark the change before the loop so a later restore still runs if the loop is interrupted.
+			s_blnCursorWaitAlreadyOn := true
 			Loop, Parse, strCursors, `,
 				DllCall("SetSystemCursor", "Uint", DllCall("CopyImage", "Uint", s_oWaitCursor, "Uint", 2, "Int", 0, "Int", 0, "Uint", 0), "Uint", A_LoopField)
-			
-			s_blnCursorWaitAlreadyOn := true
 		}
+	}
 	else
 	{
+		; Restore only when this run changed the cursor, or when startup forces a restore
+		; after a previous crash left the system cursors replaced.
+		if (!s_blnCursorWaitAlreadyOn and !blnForce)
+			return
+
 		; And finally, when the action is over, we call the code below to revert the default set of cursors back to its original state.
 		; SystemParametersInfo() (with option 0x0057) changes the set of system cursors to the system defaults. 
 		; We are loading a system cursor, so there is no need to destroy it. Also the copies we are creating with CopyImage() are destroyed by SetSystemCursor() itself.
 		DllCall("SystemParametersInfo", "Uint", 0x0057, "Uint", 0, "Uint", 0, "Uint", 0)
-		Sleep, 50
 		
 		s_oWaitCursor := ""
 		s_blnCursorWaitAlreadyOn := false
@@ -32330,13 +33099,16 @@ ClipboardIsFree(strCaller, ByRef intClipboardLength)
 	intStartTime := TickCount64()
 	while, DllCall("GetOpenClipboardWindow")
 	{
+		if (g_blnPopupMenuOpen)
+			return false ; do not Sleep while the popup is open; the popup refresh retries later
+
 		if (blnAlreadyBusy)
 		{
 			Diag(A_ThisFunc, "CLIPBOARD_ALREADY_BUSY", "")
 			return false ; Clipboard locked by another application, already waited max time
 		}
 		
-		if (TickCount64() - intStartTime > o_Settings.Execution.intWaitClipboardFreeMaxSeconds.IniValue * 1000)
+		if (TickCount64() - intStartTime > (g_blnDynamicMenusBackgroundRefresh ? 200 : o_Settings.Execution.intWaitClipboardFreeMaxSeconds.IniValue * 1000))
 		{
 			Diag(A_ThisFunc, "CLIPBOARD_BUSY", TickCount64() - intStartTime . " ms")
 			blnAlreadyBusy := true
@@ -33880,7 +34652,18 @@ TODO
 			}
 			
 			if FileExist(this.AA.strDirectoryOpusRtPath) ; for safety only
-				Run, % """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+			{
+				strRun := """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+				; /info is the lister and selection query used by the popup, the background refresh, and the in-menu refresh.
+				; AHK Run shows the Windows AppStarting cursor. Favorite navigation keeps the original Run.
+				if (strCommand = "/info")
+				{
+					if !RunNoFeedback(strRun)
+						Run, % strRun
+				}
+				else
+					Run, % strRun
+			}
 		}
 		;-----------------------------------------------------
 		
