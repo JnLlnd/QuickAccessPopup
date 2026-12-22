@@ -36,6 +36,7 @@ Version: 12.5 (2026-12-19)
 Faster popup
 - show the popup from dynamic menus kept in RAM, and refresh those menus in the background
 - new ini value DynamicMenusRefreshIntervalSec (default 10; 0 restores refresh when the popup opens)
+- while the popup is open, refresh dynamic submenus in place
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -6101,6 +6102,7 @@ global g_blnChangeShortcutInProgress := false
 global g_blnChangeHotstringInProgress := false
 global g_blnChangeIconInProgress := false
 global g_blnSearchAndReplaceInProgress := false
+global g_blnPopupMenuOpen := false
 global g_blnDynamicMenusRefreshInProgress := false
 global g_blnDynamicMenusBackgroundRefresh := false
 global g_strClipboardMenuCache := ""
@@ -6113,6 +6115,16 @@ global g_aaPopularMenusCacheStamp := Object()
 global g_strDrivesMenuCacheStamp := ""
 global g_strLastActionsMenuCacheStamp := ""
 global g_strTCHotlistCacheStamp := ""
+global g_ptrPopupSubmenuRefreshCallback := 0
+global g_intPopupSubmenuRefreshTimerId := 1363624241
+global g_intPopupSubmenuRefreshStep := 0
+global g_intPopupSubmenuRefreshWait := 0
+global g_blnPopupSubmenuRefreshDone := true
+global g_blnPopupDOpusListersPending := false
+global g_blnPopupDOpusListersStarted := false
+global g_blnPopupDOpusListersTimedOut := false
+global g_blnPopupClipboardBusy := false
+global g_blnPopupSubmenuRefreshWaiting := false
 
 global g_saSubmenuStackPrev := Object() ; simple array of previous menus objects opened in gui
 global g_saSubmenuStackNext := Object() ; simple array of menus objects opened then closes using the Previous arrow
@@ -8930,11 +8942,18 @@ RefreshClipboardMenu:
 ;------------------------------------------------------------
 
 if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Clipboard}") ; we don't have this QAP feature in at least one menu
-	or !ClipboardIsFree(A_ThisLabel, intClipboardLength)
 	return
+if !ClipboardIsFree(A_ThisLabel, intClipboardLength)
+{
+	if (g_blnPopupMenuOpen)
+		g_blnPopupClipboardBusy := true
+	return
+}
+g_blnPopupClipboardBusy := false
 
 if (g_blnDynamicMenusBackgroundRefresh and g_blnClipboardMenuCacheReady and (Clipboard = g_strClipboardMenuCache))
 	return
+g_blnPopupClipboardBusy := false
 g_strClipboardMenuCache := Clipboard
 g_blnClipboardMenuCacheReady := true
 
@@ -9336,6 +9355,8 @@ if !(o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Current Folders}") or MenuHasSw
 if (o_FileManagers.P_intActiveFileManager = 2) ; DirectoryOpus
 {
 	Gosub, RefreshDOpusListersListText ; update g_strDOpusListText
+	if (g_blnPopupMenuOpen and g_blnPopupDOpusListersPending)
+		return ; popup refresh will retry after dopusrt writes the listers file
 	saDOpusListers := CollectDOpusListersList(g_strDOpusListText) ; list all listers, excluding special folders like Recycle Bin
 }
 else if (o_FileManagers.P_intActiveFileManager = 3) ; Total Commander
@@ -9590,16 +9611,44 @@ RefreshDOpusSelectedListText:
 
 strDOpusTempFile := g_strTempDir .  "\dopus-" . (A_ThisLabel = "RefreshDOpusListersListText" ? "listers" : "selected") . "-list.txt"
 
+; While the popup is open, reuse a listers file already requested for this popup and never Sleep:
+; AHK Sleep pumps messages and can steal clicks from the open menu.
+if (g_blnPopupMenuOpen and (A_ThisLabel = "RefreshDOpusListersListText") and g_blnPopupDOpusListersStarted and FileExist(strDOpusTempFile))
+{
+	FileRead, g_strDOpusListText, %strDOpusTempFile%
+	g_blnPopupDOpusListersPending := false
+	strDOpusTempFile := ""
+	return
+}
+
 FileDelete, %strDOpusTempFile%
 o_FileManagers.SA[2].RunDOpusRt("/info", strDOpusTempFile, "," . (A_ThisLabel = "RefreshDOpusListersListText" ? "paths" : "listsel")) ; list opened listers or selected files in a text file
-loop, 10
-	if FileExist(strDOpusTempFile)
-		Break
-	else
-		Sleep, 50 ; was 10 and had some gliches with FP - is 50 enough?
+if (g_blnPopupMenuOpen)
+{
+	if (A_ThisLabel = "RefreshDOpusListersListText")
+		g_blnPopupDOpusListersStarted := true
+	if !FileExist(strDOpusTempFile) and !g_blnPopupDOpusListersTimedOut
+	{
+		if (A_ThisLabel = "RefreshDOpusListersListText")
+			g_blnPopupDOpusListersPending := true
+		strDOpusTempFile := ""
+		return
+	}
+}
+else
+{
+	loop, 10
+		if FileExist(strDOpusTempFile)
+			Break
+		else
+			Sleep, 50 ; was 10 and had some gliches with FP - is 50 enough?
+}
 
 if (A_ThisLabel = "RefreshDOpusListersListText")
+{
 	FileRead, g_strDOpusListText, %strDOpusTempFile%
+	g_blnPopupDOpusListersPending := false
+}
 else ; RefreshDOpusSelectedListText
 	FileRead, g_strDOpusSelectedListText, %strDOpusTempFile%
 	
@@ -23856,7 +23905,11 @@ if InStr(g_strMenuTriggerLabel, "Keyboard") and (o_Settings.MenuAdvanced.intMove
 	sleep, % o_Settings.MenuAdvanced.intMovePointerAfterHotkeyKeyboard.IniValue ; duration in ms of pause before showing the menu
 }
 
+g_blnPopupMenuOpen := true
+Gosub, StartPopupSubmenuRefresh
 Menu, %g_strShowMenu%, Show, %g_intMenuPosX%, %g_intMenuPosY% ; at mouse pointer if option 1, 20x20 offset of active window if option 2 and fix location if option 3
+g_blnPopupMenuOpen := false
+Gosub, FinishPopupSubmenuRefresh
 
 g_strShowMenu := ""
 strWinID := ""
@@ -23928,6 +23981,8 @@ RefreshDynamicMenusBackground:
 if !(g_blnMenuReady)
 	or SettingsUnsaved()
 	or g_blnRefreshQAPMenuInProgress
+	or g_blnPopupMenuOpen
+	or !g_blnPopupSubmenuRefreshDone
 	or g_blnDynamicMenusRefreshInProgress
 	or g_blnChangeShortcutInProgress
 	or g_blnChangeHotstringInProgress
@@ -23973,6 +24028,173 @@ g_strLastActionsMenuCacheStamp := ""
 g_strTCHotlistCacheStamp := ""
 
 return
+;------------------------------------------------------------
+
+
+
+;------------------------------------------------------------
+StartPopupSubmenuRefresh:
+; AHK v1.1.37 SetTimer does not run while Menu, Show is modal. A Win32 timer callback does.
+;------------------------------------------------------------
+
+if !DynamicMenusUseCache()
+	return
+
+g_intPopupSubmenuRefreshStep := 1
+g_intPopupSubmenuRefreshWait := 0
+g_blnPopupSubmenuRefreshDone := false
+g_blnPopupDOpusListersPending := false
+g_blnPopupDOpusListersStarted := false
+g_blnPopupDOpusListersTimedOut := false
+g_blnPopupClipboardBusy := false
+
+if !(g_ptrPopupSubmenuRefreshCallback)
+	g_ptrPopupSubmenuRefreshCallback := RegisterCallback("PopupSubmenuRefreshCallback", "F", 4)
+if !(g_ptrPopupSubmenuRefreshCallback)
+{
+	g_blnPopupSubmenuRefreshDone := true
+	return
+}
+
+; Delay the first tick so the cached main menu can paint before any refresh work starts.
+DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 80, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+FinishPopupSubmenuRefresh:
+;------------------------------------------------------------
+
+DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId)
+
+if DynamicMenusUseCache() and !g_blnPopupSubmenuRefreshDone
+	SetTimer, RefreshDynamicMenusAfterPopup, -200
+else
+	g_blnPopupSubmenuRefreshDone := true
+
+g_blnPopupDOpusListersPending := false
+g_blnPopupDOpusListersStarted := false
+g_blnPopupDOpusListersTimedOut := false
+g_blnPopupClipboardBusy := false
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusAfterPopup:
+;------------------------------------------------------------
+
+g_blnPopupSubmenuRefreshDone := true
+Gosub, RefreshDynamicMenusBackground
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusWhilePopupOpen:
+; Refresh one dynamic submenu. The main menu is left untouched.
+; Sets g_blnPopupSubmenuRefreshWaiting when this step should be retried.
+;------------------------------------------------------------
+
+g_blnPopupSubmenuRefreshWaiting := false
+
+if (g_intPopupSubmenuRefreshStep = 1)
+{
+	Gosub, RefreshSwitchFolderOrAppMenu
+	if (g_blnPopupDOpusListersPending)
+		g_blnPopupSubmenuRefreshWaiting := true
+}
+else if (g_intPopupSubmenuRefreshStep = 2)
+{
+	Gosub, RefreshClipboardMenu
+	if (g_blnPopupClipboardBusy)
+		g_blnPopupSubmenuRefreshWaiting := true
+}
+else if (g_intPopupSubmenuRefreshStep = 3)
+	Gosub, RefreshTotalCommanderHotlist
+else if (g_intPopupSubmenuRefreshStep = 4)
+	Gosub, RefreshDirectoryOpusFavorites
+else if (g_intPopupSubmenuRefreshStep = 5)
+	Gosub, RefreshLastActionsMenu
+else if (g_intPopupSubmenuRefreshStep = 6)
+{
+	if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue or DynamicMenusUseCache())
+	{
+		Gosub, RefreshPopularMenus
+		Gosub, RefreshRecentItemsMenus
+		Gosub, RefreshDrivesMenu
+	}
+}
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupSubmenuRefreshCallback(hWnd, uMsg, idEvent, dwTime)
+; Win32 TimerProc. Fast mode is required because AHK cannot start a new thread while Menu, Show is modal.
+;------------------------------------------------------------
+{
+	global
+
+	Critical
+	DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId)
+
+	if !(g_blnPopupMenuOpen) or g_blnPopupSubmenuRefreshDone
+		return 0
+
+	if !(g_blnMenuReady) or SettingsUnsaved() or g_blnRefreshQAPMenuInProgress or g_blnDynamicMenusRefreshInProgress
+	{
+		DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 50, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+		return 0
+	}
+
+	g_blnDynamicMenusRefreshInProgress := true
+	g_blnDynamicMenusBackgroundRefresh := true
+	Gosub, RefreshDynamicMenusWhilePopupOpen
+	g_blnDynamicMenusBackgroundRefresh := false
+	g_blnDynamicMenusRefreshInProgress := false
+
+	if !(g_blnPopupMenuOpen)
+		return 0
+
+	if (g_blnPopupSubmenuRefreshWaiting)
+	{
+		g_intPopupSubmenuRefreshWait += 1
+		if (g_intPopupSubmenuRefreshWait < 12)
+		{
+			DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 50, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+			return 0
+		}
+
+		; Stop waiting and finish this step with whatever data is already available.
+		if (g_intPopupSubmenuRefreshStep = 1)
+		{
+			g_blnPopupDOpusListersTimedOut := true
+			g_blnPopupDOpusListersPending := false
+			g_intPopupSubmenuRefreshWait := 0
+			DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 20, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+			return 0
+		}
+		g_blnPopupClipboardBusy := false
+	}
+
+	g_intPopupSubmenuRefreshStep += 1
+	g_intPopupSubmenuRefreshWait := 0
+
+	if (g_intPopupSubmenuRefreshStep > 6)
+	{
+		g_blnPopupSubmenuRefreshDone := true
+		return 0
+	}
+
+	DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupSubmenuRefreshTimerId, "UInt", 20, "Ptr", g_ptrPopupSubmenuRefreshCallback)
+	return 0
+}
 ;------------------------------------------------------------
 
 
@@ -32493,6 +32715,9 @@ ClipboardIsFree(strCaller, ByRef intClipboardLength)
 	intStartTime := TickCount64()
 	while, DllCall("GetOpenClipboardWindow")
 	{
+		if (g_blnPopupMenuOpen)
+			return false ; do not Sleep while the popup is open; the popup refresh retries later
+
 		if (blnAlreadyBusy)
 		{
 			Diag(A_ThisFunc, "CLIPBOARD_ALREADY_BUSY", "")
