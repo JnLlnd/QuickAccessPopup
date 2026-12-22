@@ -39,6 +39,7 @@ Faster popup
 - while the popup is open, refresh dynamic submenus in place
 - do not activate the file manager before the popup; activate the stored window when a navigate item is chosen
 - new ini value ShowWaitCursor (default 1); the wait cursor stays off on the popup and its background refreshes
+- launch Directory Opus /info queries without the Windows AppStarting cursor
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -30770,6 +30771,37 @@ IsProcessElevated(ProcessID)
 
 
 ;------------------------------------------------------------
+RunNoFeedback(strCommandLine)
+; Launch a process without the Windows AppStarting arrow+hourglass cursor.
+; Used for helper queries on the popup and background-refresh paths, not for favorites.
+;------------------------------------------------------------
+{
+	intStartupInfo := (A_PtrSize = 8 ? 104 : 68)
+	intFlags := (A_PtrSize = 8 ? 60 : 44)
+	intShowWindow := (A_PtrSize = 8 ? 64 : 48)
+	intProcessInfo := (A_PtrSize = 8 ? 24 : 16)
+
+	VarSetCapacity(si, intStartupInfo, 0)
+	NumPut(intStartupInfo, si, 0, "UInt")
+	NumPut(0x80 | 0x01, si, intFlags, "UInt") ; STARTF_FORCEOFFFEEDBACK | STARTF_USESHOWWINDOW
+	NumPut(0, si, intShowWindow, "UShort") ; SW_HIDE
+
+	VarSetCapacity(pi, intProcessInfo, 0)
+	VarSetCapacity(cmd, (StrLen(strCommandLine) + 1) * 2, 0)
+	StrPut(strCommandLine, &cmd, "UTF-16")
+
+	if !DllCall("CreateProcessW", "Ptr", 0, "Ptr", &cmd, "Ptr", 0, "Ptr", 0, "Int", 0
+		, "UInt", 0x08000000, "Ptr", 0, "Ptr", 0, "Ptr", &si, "Ptr", &pi, "Int")
+		return false
+
+	DllCall("CloseHandle", "Ptr", NumGet(pi, 0, "Ptr"))
+	DllCall("CloseHandle", "Ptr", NumGet(pi, A_PtrSize, "Ptr"))
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 NoWaitCursorBegin()
 ;------------------------------------------------------------
 {
@@ -34375,7 +34407,18 @@ TODO
 			}
 			
 			if FileExist(this.AA.strDirectoryOpusRtPath) ; for safety only
-				Run, % """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+			{
+				strRun := """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+				; /info is the lister and selection query used by the popup, the background refresh, and the in-menu refresh.
+				; AHK Run shows the Windows AppStarting cursor. Favorite navigation keeps the original Run.
+				if (strCommand = "/info")
+				{
+					if !RunNoFeedback(strRun)
+						Run, % strRun
+				}
+				else
+					Run, % strRun
+			}
 		}
 		;-----------------------------------------------------
 		
