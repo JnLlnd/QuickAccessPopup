@@ -40,6 +40,7 @@ Faster popup
 - do not activate the file manager before the popup; activate the stored window when a navigate item is chosen
 - new ini value ShowWaitCursor (default 1); the wait cursor stays off on the popup and its background refreshes
 - launch Directory Opus /info queries without the Windows AppStarting cursor
+- optional ini value PopupTimingLog (default 0) writes click-path timings to QAP-timing.log
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -6135,6 +6136,19 @@ global g_blnChangeFolderInDialogAlertRead := ""
 global g_blnShowWaitCursor := true
 global g_blnNoWaitCursor := false
 global g_intNoWaitCursor := 0
+global g_blnPopupTimingLog := false
+global g_intPopupTimingFreq := 0
+global g_intPopupTimingStart := 0
+global g_intPopupTimingLast := 0
+global g_strPopupTimingMarks := ""
+global g_blnPopupTimingActive := false
+global g_intPopupTimingLabel := 0
+global g_blnPopupTimingAwaitingShow := false
+global g_intPopupTimingShowStart := 0
+global g_intPopupTimingMenuVisible := 0
+global g_strPopupTimingMenuMsg := ""
+global g_ptrPopupMenuVisibleCallback := 0
+global g_intPopupMenuVisibleTimerId := 1363624242
 
 global g_saSubmenuStackPrev := Object() ; simple array of previous menus objects opened in gui
 global g_saSubmenuStackNext := Object() ; simple array of menus objects opened then closes using the Previous arrow
@@ -6476,6 +6490,12 @@ if (o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue < 0)
 o_Settings.ReadIniOption("MenuAdvanced", "blnShowWaitCursor", "ShowWaitCursor", 1, "MenuAdvanced")
 g_blnShowWaitCursor := (o_Settings.MenuAdvanced.blnShowWaitCursor.IniValue = 1)
 
+; Opt-in click-path timing. Default 0. Written to QAP-timing.log in the working folder.
+o_Settings.ReadIniOption("MenuAdvanced", "blnPopupTimingLog", "PopupTimingLog", 0, "MenuAdvanced")
+g_blnPopupTimingLog := (o_Settings.MenuAdvanced.blnPopupTimingLog.IniValue = 1)
+if (g_blnPopupTimingLog)
+	DllCall("QueryPerformanceFrequency", "Int64*", g_intPopupTimingFreq)
+
 ;---------------------------------
 ; Init SQLite database to collect recent items
 
@@ -6582,6 +6602,15 @@ OnMessage(0x2224, "REPLY_QAPISRUNNING")
 ; - SendMessage sent by QAPmessenger.exe after execution of the requested action from Explorer context menu
 ; - SendMessage sent by QuickClipboardEditor.exe after execution of the requested action from QAP
 OnMessage(0x4a, "RECEIVE_MESSENGER")
+
+; Menu, Show blocks until the popup closes. These messages arrive when the menu loop starts,
+; so the timing log can record how long the Show call took to put the menu on screen.
+; 0x0116 WM_INITMENU, 0x0117 WM_INITMENUPOPUP, 0x0211 WM_ENTERMENULOOP.
+; AutoHotkey v1 does not run OnMessage callbacks while a menu is displayed, so a fast
+; Win32 timer also records the moment the menu window (#32768) appears.
+OnMessage(0x116, "PopupTimingMenuVisible")
+OnMessage(0x117, "PopupTimingMenuVisible")
+OnMessage(0x211, "PopupTimingMenuVisible")
 
 ; Create a mutex to allow Inno Setup to detect if FP is running before uninstall or update
 DllCall("CreateMutex", "uint", 0, "int", false, "str", g_strAppNameFile . "Mutex")
@@ -23870,6 +23899,7 @@ LaunchFromTrayIcon:			; g_strTargetWinId set empty (not required)
 LaunchFromAlternativeMenu:	; g_strTargetWinId set by AlternativeHotkeyMouse/AlternativeHotkeyKeyboard
 ;------------------------------------------------------------
 
+PopupTimingBegin("label_entry", false)
 NoWaitCursorBegin()
 
 ; Hotkey threads start with the auto-execute defaults. Keep the popup path off the 100 ms WinDelay.
@@ -23879,9 +23909,11 @@ SetControlDelay, -1
 if SettingsUnsaved()
 	if SettingsNotSavedReturn()
 	{
+		PopupTimingCancel()
 		NoWaitCursorEnd()
 		return
 	}
+PopupTimingMark("settings_unsaved")
 
 intTries := 1
 while (!g_blnMenuReady or g_blnChangeShortcutInProgress or g_blnChangeHotstringInProgress or g_blnChangeIconInProgress)
@@ -23897,10 +23929,12 @@ while (!g_blnMenuReady or g_blnChangeShortcutInProgress or g_blnChangeHotstringI
 			break ; continue anyway (assuming the menu is ready #### reconsider)
 		else
 		{
+			PopupTimingCancel()
 			NoWaitCursorEnd()
 			return ; wait for up to 1 second and abort
 		}
 }
+PopupTimingMark("menu_ready_wait")
 
 g_strMenuTriggerLabel := A_ThisLabel
 
@@ -23909,6 +23943,7 @@ Diag(g_strMenuTriggerLabel, "", "START-SHOW")
 if (g_blnGetWinInfo)
 {
 	gosub, GetWinInfo2Clippoard
+	PopupTimingCancel()
 	NoWaitCursorEnd()
 	return
 }
@@ -23920,6 +23955,7 @@ g_blnAlternativeMenu := (g_strMenuTriggerLabel = "LaunchFromAlternativeMenu")
 g_blnLaunchFromTrayIcon := (g_strMenuTriggerLabel = "LaunchFromTrayIcon") ; make sure it is initialized true or false
 
 Gosub, SetMenuPosition
+PopupTimingMark("menu_position")
 
 if !(g_blnAlternativeMenu)
 	g_strAlternativeMenu := "" ; delete from previous call to Alternative key, else keep what was set in OpenAlternativeMenu
@@ -23942,16 +23978,21 @@ else
 ; Do not activate the file manager before the popup. WinActivate/WinWait can block for
 ; 100 ms or more when that window is not already in front. The window id stored at click
 ; time is kept, and the target is activated only if the user picks an item.
+PopupTimingMark("file_manager_activate")
 
 ; refresh the dynamic menus before showing the main menu
 ; when DynamicMenusRefreshIntervalSec > 0, show menus already kept in RAM and only rebuild click-time adaptive menus
 Gosub, RefreshDynamicMenusForPopup
+PopupTimingMark(g_blnHasAdaptiveMenus ? "adaptive_menus_and_icons" : "adaptive_menus_skipped")
 ToolTip ; clear tooltip after refresh
+PopupTimingMark("tooltip_clear")
 
 if !StrLen(g_strShowMenu) ; init if triggered by QAPmessenger (see NavigateFromMsg and LaunchFromMsg)
 	g_strShowMenu := o_L["MainMenuName"]
+PopupTimingMark("show_menu_name")
 
 SetCursor(false)
+PopupTimingMark("cursor_restore")
 
 ; o_FileManagers.CopyClassStructure() ; #### used in dev to copy class structure to clipboard
 
@@ -23959,11 +24000,25 @@ if InStr(g_strMenuTriggerLabel, "Keyboard") and (o_Settings.MenuAdvanced.intMove
 {
 	MouseMove, % g_intMenuPosX + 5, % g_intMenuPosY + 5
 	sleep, % o_Settings.MenuAdvanced.intMovePointerAfterHotkeyKeyboard.IniValue ; duration in ms of pause before showing the menu
+	PopupTimingMark("keyboard_pointer_pause")
 }
 
 g_blnPopupMenuOpen := true
 Gosub, StartPopupSubmenuRefresh
+PopupTimingMark("submenu_refresh_arm")
+PopupTimingMark("before_menu_show")
+if (g_blnPopupTimingLog) and (g_blnPopupTimingActive)
+{
+	g_intPopupTimingMenuVisible := 0
+	g_strPopupTimingMenuMsg := ""
+	g_blnPopupTimingAwaitingShow := true
+	Gosub, StartPopupMenuVisibleWatch
+	g_intPopupTimingShowStart := PopupTimingNow()
+}
 Menu, %g_strShowMenu%, Show, %g_intMenuPosX%, %g_intMenuPosY% ; at mouse pointer if option 1, 20x20 offset of active window if option 2 and fix location if option 3
+g_blnPopupTimingAwaitingShow := false
+DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId)
+PopupTimingWrite()
 g_blnPopupMenuOpen := false
 Gosub, FinishPopupSubmenuRefresh
 
@@ -24259,6 +24314,179 @@ PopupSubmenuRefreshCallback(hWnd, uMsg, idEvent, dwTime)
 ;------------------------------------------------------------
 
 
+
+;------------------------------------------------------------
+PopupTimingNow()
+;------------------------------------------------------------
+{
+	intCounter := 0
+	DllCall("QueryPerformanceCounter", "Int64*", intCounter)
+	return intCounter
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingMs(intFrom, intTo)
+;------------------------------------------------------------
+{
+	global g_intPopupTimingFreq
+	if !(g_intPopupTimingFreq)
+		return 0
+	return Round((intTo - intFrom) * 1000 / g_intPopupTimingFreq, 3)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingBegin(strStep, blnReset)
+; MButton fires on button down. This build has no KeyWait, hold, or double-click wait on the middle button.
+; The first stamp is the hotkey condition, which is the earliest point QAP code runs for that click.
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingLog)
+		return
+
+	if (blnReset or !g_blnPopupTimingActive)
+	{
+		g_intPopupTimingStart := PopupTimingNow()
+		g_intPopupTimingLast := g_intPopupTimingStart
+		g_intPopupTimingLabel := g_intPopupTimingStart
+		g_strPopupTimingMarks := ""
+		g_blnPopupTimingActive := true
+	}
+	PopupTimingMark(strStep)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingMark(strStep)
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingLog) or !(g_blnPopupTimingActive)
+		return
+
+	intNow := PopupTimingNow()
+	if (strStep = "label_entry")
+		g_intPopupTimingLabel := intNow
+	g_strPopupTimingMarks .= strStep . "=" . PopupTimingMs(g_intPopupTimingLast, intNow) . " "
+	g_intPopupTimingLast := intNow
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingWrite()
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingLog) or !(g_blnPopupTimingActive)
+		return
+
+	intNow := PopupTimingNow()
+	intVisible := (g_intPopupTimingMenuVisible ? g_intPopupTimingMenuVisible : (g_intPopupTimingShowStart ? g_intPopupTimingShowStart : intNow))
+	strMenuShow := "hook_missed"
+	if (g_intPopupTimingShowStart and g_intPopupTimingMenuVisible)
+		strMenuShow := PopupTimingMs(g_intPopupTimingShowStart, g_intPopupTimingMenuVisible)
+	FormatTime, strNow, %A_Now%, yyyy-MM-dd HH:mm:ss
+	strLine := strNow . "." . A_MSec
+		. " trigger=" . g_strMenuTriggerLabel
+		. " class=" . g_strTargetClass
+		. " total_ms=" . PopupTimingMs(g_intPopupTimingStart, intVisible)
+		. " pre_show_ms=" . PopupTimingMs(g_intPopupTimingStart, (g_intPopupTimingShowStart ? g_intPopupTimingShowStart : intNow))
+		. " menu_show_call=" . strMenuShow
+		. " menu_msg=" . (StrLen(g_strPopupTimingMenuMsg) ? g_strPopupTimingMenuMsg : "none")
+		. " pre_label_ms=" . PopupTimingMs(g_intPopupTimingStart, g_intPopupTimingLabel)
+		. " mbutton_wait=none"
+		. " | " . g_strPopupTimingMarks
+	FileAppend, % strLine . "`n", % A_WorkingDir . "\QAP-timing.log", UTF-8
+	g_blnPopupTimingActive := false
+	g_intPopupTimingShowStart := 0
+	g_intPopupTimingMenuVisible := 0
+	g_strPopupTimingMenuMsg := ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingCancel()
+;------------------------------------------------------------
+{
+	global
+	g_blnPopupTimingActive := false
+	g_blnPopupTimingAwaitingShow := false
+	DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId)
+	g_strPopupTimingMarks := ""
+	g_intPopupTimingShowStart := 0
+	g_intPopupTimingMenuVisible := 0
+	g_strPopupTimingMenuMsg := ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingMenuVisible(wParam, lParam, msg, hwnd)
+; OnMessage hook for the menu-loop messages. AutoHotkey v1 treats Menu, Show as
+; absolutely uninterruptible, so this callback may not run until the menu closes.
+; StartPopupMenuVisibleWatch covers that case.
+;------------------------------------------------------------
+{
+	if (msg = 0x211)
+		strMsg := "WM_ENTERMENULOOP"
+	else if (msg = 0x117)
+		strMsg := "WM_INITMENUPOPUP"
+	else
+		strMsg := "WM_INITMENU"
+	PopupTimingNoteMenuVisible(strMsg)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupTimingNoteMenuVisible(strMsg)
+;------------------------------------------------------------
+{
+	global
+	if !(g_blnPopupTimingAwaitingShow)
+		return
+
+	g_intPopupTimingMenuVisible := PopupTimingNow()
+	g_strPopupTimingMenuMsg := strMsg
+	g_blnPopupTimingAwaitingShow := false
+	DllCall("KillTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+StartPopupMenuVisibleWatch:
+; Fast Win32 timer. RegisterCallback fast mode runs while Menu, Show is modal.
+;------------------------------------------------------------
+
+if !(g_ptrPopupMenuVisibleCallback)
+	g_ptrPopupMenuVisibleCallback := RegisterCallback("PopupMenuVisibleCallback", "F", 4)
+if (g_ptrPopupMenuVisibleCallback)
+	DllCall("SetTimer", "Ptr", A_ScriptHwnd, "UPtr", g_intPopupMenuVisibleTimerId, "UInt", 10, "Ptr", g_ptrPopupMenuVisibleCallback)
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+PopupMenuVisibleCallback(hWnd, uMsg, idEvent, dwTime)
+;------------------------------------------------------------
+{
+	Critical
+	if DllCall("FindWindow", "Str", "#32768", "Ptr", 0, "Ptr")
+		PopupTimingNoteMenuVisible("menu_window")
+	return 0
+}
+;------------------------------------------------------------
+
+
 ;------------------------------------------------------------
 RefreshDynamicMenuIfNeeded(strRefreshLabel)
 ; used by detached dynamic-menu shortcuts: refresh now only when cache mode is off
@@ -24343,6 +24571,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 ;------------------------------------------------------------
 {
 	global ; sets g_strTargetWinId, g_strTargetControl, g_strTargetClass
+	PopupTimingBegin("can_navigate", true)
 	if (o_Settings.Launch.blnDiagMode.IniValue)
 	{
 		CoordMode, Tooltip, Screen
@@ -24351,6 +24580,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	
 	; Mouse hotkey (.P_strAhkHotkey is NavigateOrLaunchHotkeyMouse value in ini file)
 	SetTargetWinInfo(strMouseOrKeyboard = o_PopupHotkeyNavigateOrLaunchHotkeyMouse.P_strAhkHotkey)
+	PopupTimingMark("target_window")
 
 	Diag(A_ThisFunc, "g_strTargetClass", g_strTargetClass)
 	Diag(A_ThisFunc, "blnExclusionMouseListWhitelist", o_Settings.MenuPopup.blnExclusionMouseListWhitelist.IniValue
@@ -24412,6 +24642,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	Diag(A_ThisFunc, "blnChangeFolderInDialogAlertRead", blnChangeFolderInDialogAlertRead)
 	Diag(A_ThisFunc, "g_blnShowChangeFolderInDialogAlert", g_blnShowChangeFolderInDialogAlert)
 	Diag(A_ThisFunc, "blnCanNavigate-final", blnCanNavigate)
+	PopupTimingMark("can_navigate_checks")
 	return blnCanNavigate
 }
 ;------------------------------------------------------------
@@ -24422,6 +24653,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 ;------------------------------------------------------------
 {
 	global
+	PopupTimingBegin("can_launch", false)
 	if (o_Settings.Launch.blnDiagMode.IniValue)
 	{
 		CoordMode, Tooltip, Screen
@@ -24455,19 +24687,24 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 			blnCanLaunch := true
 		
 		if !(blnCanLaunch) ; stop if cannot launch
+		{
+			PopupTimingMark("can_launch_checks")
 			return false
+		}
 	}
 	; else continue if trigger is keyboard or if blnCanLaunch is true
 
 	if WindowIsTray(g_strTargetClass)
 	{
 		Diag(A_ThisFunc, "return-3 (taskbar)", o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue)
+		PopupTimingMark("can_launch_checks")
 		return o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue
 	}
 
 	if WindowIsTreeview(g_strTargetWinId)
 	{
 		Diag(A_ThisFunc, "return-4 (treeview)", false)
+		PopupTimingMark("can_launch_checks")
 		return false
 	}
 	
@@ -24477,12 +24714,14 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 	; code executed only for keyboard trigger (for mouse trigger, it was processed above)
 	{
 		Diag(A_ThisFunc, "return-5 (dialog excluded))", false)
+		PopupTimingMark("can_launch_checks")
 		return false
 	}
 	
 	; else we can launch (or not launch if blnExclusionMouseListWhitelist)
 	
 	Diag(A_ThisFunc, "return-6 (final))", !o_Settings.MenuPopup.blnExclusionMouseListWhitelist.IniValue)
+	PopupTimingMark("can_launch_checks")
 	if (strMouseOrKeyboard = o_PopupHotkeyNavigateOrLaunchHotkeyMouse.P_strAhkHotkey) ; if hotkey is mouse
 		return true ; conditions checked above four mouse trigger, no exclusion, return true
 	else
@@ -24495,6 +24734,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 CanHotkeyTrigger()
 ;------------------------------------------------------------
 {
+	PopupTimingBegin("can_hotkey_trigger", false)
 	if (o_Settings.Launch.blnDiagMode.IniValue)
 	{
 		CoordMode, Tooltip, Screen
@@ -24502,6 +24742,7 @@ CanHotkeyTrigger()
 	}
 	
 	SetTargetWinInfo(false) ; refresh g_strTargetClass, g_strTargetWinId, g_strTargetControl and g_strTargetWinTitle
+	PopupTimingMark("target_window")
 	
 	if StrLen(o_Settings.LaunchAdvanced.strHotkeyTriggerExclusionList.IniValue)
 	{
@@ -24513,10 +24754,14 @@ CanHotkeyTrigger()
 		if (o_Settings.Launch.blnDiagMode.IniValue)
 			Tooltip, % A_Now . " Window: " . g_strTargetClass .  " blnCanTrigger: " . blnCanTrigger . " Condition """ . o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListApp 
 				. """ blnExclusionMouseListWhitelist : " . o_Settings.MenuPopup.blnExclusionMouseListWhitelist.IniValue, -600, 10, 20
+		PopupTimingMark("can_hotkey_trigger_checks")
 		return blnCanTrigger
 	}
 	else ; no condition, hotkey can trigger
+	{
+		PopupTimingMark("can_hotkey_trigger_checks")
 		return true
+	}
 		
 }
 ;------------------------------------------------------------
