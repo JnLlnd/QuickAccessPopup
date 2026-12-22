@@ -38,6 +38,7 @@ Faster popup
 - new ini value DynamicMenusRefreshIntervalSec (default 10; 0 restores refresh when the popup opens)
 - while the popup is open, refresh dynamic submenus in place
 - do not activate the file manager before the popup; activate the stored window when a navigate item is chosen
+- new ini value ShowWaitCursor (default 1); the wait cursor stays off on the popup and its background refreshes
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -5993,7 +5994,7 @@ ComObjError(False) ; we will do our own error handling
 DllCall("SetErrorMode", "uint", SEM_FAILCRITICALERRORS := 1)
 
 ; make sure the default system mouse pointer are used after a QAP reload
-SetCursor(false)
+SetCursor(false, "", true)
 
 ;---------------------------------
 ; App Name
@@ -6130,6 +6131,9 @@ global g_blnPopupSubmenuRefreshWaiting := false
 global g_blnHasAdaptiveMenus := false
 global g_strAdaptiveMenusCacheStamp := ""
 global g_blnChangeFolderInDialogAlertRead := ""
+global g_blnShowWaitCursor := true
+global g_blnNoWaitCursor := false
+global g_intNoWaitCursor := 0
 
 global g_saSubmenuStackPrev := Object() ; simple array of previous menus objects opened in gui
 global g_saSubmenuStackNext := Object() ; simple array of menus objects opened then closes using the Previous arrow
@@ -6465,6 +6469,11 @@ if (o_Settings.MenuAdvanced.intRefreshQAPMenuIntervalSec.IniValue > 0)
 o_Settings.ReadIniOption("MenuAdvanced", "intDynamicMenusRefreshIntervalSec", "DynamicMenusRefreshIntervalSec", 10, "MenuAdvanced")
 if (o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue < 0)
 	o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue := 10
+
+; Wait cursor. Default 1. 0 never replaces the system cursors.
+; Popup, background refresh, and in-menu refresh still suppress it when this is 1.
+o_Settings.ReadIniOption("MenuAdvanced", "blnShowWaitCursor", "ShowWaitCursor", 1, "MenuAdvanced")
+g_blnShowWaitCursor := (o_Settings.MenuAdvanced.blnShowWaitCursor.IniValue = 1)
 
 ;---------------------------------
 ; Init SQLite database to collect recent items
@@ -7786,6 +7795,7 @@ else
 
 	if (o_MainMenu.LoadFavoritesFromIniFile() <> "EOM")
 	{
+		SetCursor(false)
 		OnExit ; disable exit subroutine
 		ExitApp
 	}
@@ -8357,6 +8367,8 @@ return
 ;-----------------------------------------------------------
 CleanUpBeforeExit:
 ;-----------------------------------------------------------
+
+SetCursor(false) ; restore only if this run changed the system cursor
 
 ; if (o_Settings.Launch.blnDiagMode.IniValue)
 	; Diag("ListLines", ScriptInfo("ListLines"), "")
@@ -13621,6 +13633,8 @@ if SearchIsVisible()
 	if (o_MenuInGui.AA.intCurrentSortColumn and A_ThisLabel = "LoadFavoritesInGui") ; not if UpdateSearchResultContainer or ReorderFavoritesInGui
 	{
 		Gosub, GuiSortSearchResult ; will call ReorderFavoritesInGui to LoadInGui again with o_MenuInGui sorted
+		if (o_MenuInGui.AA.strMenuPath = "{BrokenLinks}")
+			SetCursor(false)
 		return ; and exit this instance
 	}
 	
@@ -23855,13 +23869,18 @@ LaunchFromTrayIcon:			; g_strTargetWinId set empty (not required)
 LaunchFromAlternativeMenu:	; g_strTargetWinId set by AlternativeHotkeyMouse/AlternativeHotkeyKeyboard
 ;------------------------------------------------------------
 
+NoWaitCursorBegin()
+
 ; Hotkey threads start with the auto-execute defaults. Keep the popup path off the 100 ms WinDelay.
 SetWinDelay, -1
 SetControlDelay, -1
 
 if SettingsUnsaved()
 	if SettingsNotSavedReturn()
+	{
+		NoWaitCursorEnd()
 		return
+	}
 
 intTries := 1
 while (!g_blnMenuReady or g_blnChangeShortcutInProgress or g_blnChangeHotstringInProgress or g_blnChangeIconInProgress)
@@ -23876,7 +23895,10 @@ while (!g_blnMenuReady or g_blnChangeShortcutInProgress or g_blnChangeHotstringI
 		if InStr(A_ThisLabel, "FromMsg")
 			break ; continue anyway (assuming the menu is ready #### reconsider)
 		else
+		{
+			NoWaitCursorEnd()
 			return ; wait for up to 1 second and abort
+		}
 }
 
 g_strMenuTriggerLabel := A_ThisLabel
@@ -23886,6 +23908,7 @@ Diag(g_strMenuTriggerLabel, "", "START-SHOW")
 if (g_blnGetWinInfo)
 {
 	gosub, GetWinInfo2Clippoard
+	NoWaitCursorEnd()
 	return
 }
 
@@ -23927,7 +23950,7 @@ ToolTip ; clear tooltip after refresh
 if !StrLen(g_strShowMenu) ; init if triggered by QAPmessenger (see NavigateFromMsg and LaunchFromMsg)
 	g_strShowMenu := o_L["MainMenuName"]
 
-SetCursor(false) 
+SetCursor(false)
 
 ; o_FileManagers.CopyClassStructure() ; #### used in dev to copy class structure to clipboard
 
@@ -23946,6 +23969,7 @@ Gosub, FinishPopupSubmenuRefresh
 g_strShowMenu := ""
 strWinID := ""
 
+NoWaitCursorEnd()
 return
 ;------------------------------------------------------------
 
@@ -24026,7 +24050,9 @@ if !(g_blnMenuReady)
 
 g_blnDynamicMenusRefreshInProgress := true
 g_blnDynamicMenusBackgroundRefresh := true
+NoWaitCursorBegin()
 Gosub, RefreshDynamicMenus
+NoWaitCursorEnd()
 g_blnDynamicMenusBackgroundRefresh := false
 g_blnDynamicMenusRefreshInProgress := false
 
@@ -24187,7 +24213,9 @@ PopupSubmenuRefreshCallback(hWnd, uMsg, idEvent, dwTime)
 
 	g_blnDynamicMenusRefreshInProgress := true
 	g_blnDynamicMenusBackgroundRefresh := true
+	NoWaitCursorBegin()
 	Gosub, RefreshDynamicMenusWhilePopupOpen
+	NoWaitCursorEnd()
 	g_blnDynamicMenusBackgroundRefresh := false
 	g_blnDynamicMenusRefreshInProgress := false
 
@@ -30742,7 +30770,30 @@ IsProcessElevated(ProcessID)
 
 
 ;------------------------------------------------------------
-SetCursor(blnOnOff, strCursorName := "")
+NoWaitCursorBegin()
+;------------------------------------------------------------
+{
+	global
+	g_intNoWaitCursor += 1
+	g_blnNoWaitCursor := true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NoWaitCursorEnd()
+;------------------------------------------------------------
+{
+	global
+	if (g_intNoWaitCursor > 0)
+		g_intNoWaitCursor -= 1
+	g_blnNoWaitCursor := (g_intNoWaitCursor > 0)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+SetCursor(blnOnOff, strCursorName := "", blnForce := false)
 ; from Gio in https://autohotkey.com/boards/viewtopic.php?f=5&t=13284
 ; cursors list: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsystemcursor
 ; wait 32514 / hand 32649 / appstarting 32650 / whatsthis 32651
@@ -30752,6 +30803,11 @@ SetCursor(blnOnOff, strCursorName := "")
 	static s_oWaitCursor
 	
 	if (blnOnOff)
+	{
+		; ShowWaitCursor=0 never changes the system cursors.
+		; g_blnNoWaitCursor suppresses the wait cursor on popup and refresh paths even when ShowWaitCursor=1.
+		if !(g_blnShowWaitCursor) or g_blnNoWaitCursor
+			return
 		if (s_blnCursorWaitAlreadyOn)
 			return
 		else
@@ -30773,18 +30829,23 @@ SetCursor(blnOnOff, strCursorName := "")
 
 			; And then we set all the default system cursors to be our choosen cursor. CopyImage is necessary as SetSystemCursor destroys the cursor we pass to it after using it.
 			strCursors := "32650,32512,32515,32649,32651,32513,32648,32646,32643,32645,32642,32644,32516,32514"
+			; Mark the change before the loop so a later restore still runs if the loop is interrupted.
+			s_blnCursorWaitAlreadyOn := true
 			Loop, Parse, strCursors, `,
 				DllCall("SetSystemCursor", "Uint", DllCall("CopyImage", "Uint", s_oWaitCursor, "Uint", 2, "Int", 0, "Int", 0, "Uint", 0), "Uint", A_LoopField)
-			
-			s_blnCursorWaitAlreadyOn := true
 		}
+	}
 	else
 	{
+		; Restore only when this run changed the cursor, or when startup forces a restore
+		; after a previous crash left the system cursors replaced.
+		if (!s_blnCursorWaitAlreadyOn and !blnForce)
+			return
+
 		; And finally, when the action is over, we call the code below to revert the default set of cursors back to its original state.
 		; SystemParametersInfo() (with option 0x0057) changes the set of system cursors to the system defaults. 
 		; We are loading a system cursor, so there is no need to destroy it. Also the copies we are creating with CopyImage() are destroyed by SetSystemCursor() itself.
 		DllCall("SystemParametersInfo", "Uint", 0x0057, "Uint", 0, "Uint", 0, "Uint", 0)
-		Sleep, 50
 		
 		s_oWaitCursor := ""
 		s_blnCursorWaitAlreadyOn := false
