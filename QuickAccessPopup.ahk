@@ -32,6 +32,10 @@ HISTORY
 =======
 
 Version: 12.5 (2026-12-19)
+
+Faster popup
+- show the popup from dynamic menus kept in RAM, and refresh those menus in the background
+- new ini value DynamicMenusRefreshIntervalSec (default 10; 0 restores refresh when the popup opens)
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -6097,6 +6101,18 @@ global g_blnChangeShortcutInProgress := false
 global g_blnChangeHotstringInProgress := false
 global g_blnChangeIconInProgress := false
 global g_blnSearchAndReplaceInProgress := false
+global g_blnDynamicMenusRefreshInProgress := false
+global g_blnDynamicMenusBackgroundRefresh := false
+global g_strClipboardMenuCache := ""
+global g_blnClipboardMenuCacheReady := false
+global g_strDOpusFavoritesCacheStamp := ""
+global g_strSwitchMenuCacheStamp := ""
+global g_blnSwitchMenuCacheReady := false
+global g_strRecentMenusCacheStamp := ""
+global g_aaPopularMenusCacheStamp := Object()
+global g_strDrivesMenuCacheStamp := ""
+global g_strLastActionsMenuCacheStamp := ""
+global g_strTCHotlistCacheStamp := ""
 
 global g_saSubmenuStackPrev := Object() ; simple array of previous menus objects opened in gui
 global g_saSubmenuStackNext := Object() ; simple array of menus objects opened then closes using the Previous arrow
@@ -6427,6 +6443,12 @@ o_Settings.ReadIniOption("MenuAdvanced", "blnRefreshQAPMenuDebugBeep", "RefreshQ
 if (o_Settings.MenuAdvanced.intRefreshQAPMenuIntervalSec.IniValue > 0)
 	SetTimer, RefreshQAPMenuScheduled, % o_Settings.MenuAdvanced.intRefreshQAPMenuIntervalSec.IniValue * 1000
 
+; Refresh dynamic menus in the background instead of on the hotkey path.
+; Missing key defaults to 10 seconds. 0 restores the original refresh-before-show behaviour.
+o_Settings.ReadIniOption("MenuAdvanced", "intDynamicMenusRefreshIntervalSec", "DynamicMenusRefreshIntervalSec", 10, "MenuAdvanced")
+if (o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue < 0)
+	o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue := 10
+
 ;---------------------------------
 ; Init SQLite database to collect recent items
 
@@ -6467,6 +6489,8 @@ if (o_Settings.LaunchAdvanced.blnRefreshWindowsAppsListAtStartup.IniValue)
 
 ;---------------------------------
 g_blnMenuReady := true
+
+Gosub, InitDynamicMenusBackgroundRefresh
 
 Gosub, SetTrayMenuIcon
 
@@ -8798,9 +8822,7 @@ PopularFilesMenuShortcut:
 if !(g_blnUsageDbEnabled)
 	return
 
-SetCursor(true, "wait")
-
-Gosub, RefreshPopularMenus
+RefreshDynamicMenuIfNeeded("RefreshPopularMenus")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -8842,6 +8864,9 @@ loop, parse, % "Folders|Files", |
 	o_MetadataRecordSet.Next(o_MetadataRow)
 	strMenuItemsList := o_MetadataRow[1] ; first (and only) field is PopularFoldersMenuData or PopularFilesMenuData
 	o_MetadataRecordSet.Free()
+	if (g_blnDynamicMenusBackgroundRefresh and g_aaPopularMenusCacheStamp.HasKey(strFoldersOrFiles) and (g_aaPopularMenusCacheStamp[strFoldersOrFiles] = strMenuItemsList))
+		continue
+	g_aaPopularMenusCacheStamp[strFoldersOrFiles] := strMenuItemsList
 	
 	; for each line in strMenuItemsList: 1) Frequent Folders/Files|2) Name/Location|3) Action|4) Icon
 	; example: Frequent Folders|E:\Dropbox\AutoHotkey\QuickAccessPopup|Folder|iconFolder
@@ -8887,9 +8912,7 @@ return
 ClipboardMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshClipboardMenu
+RefreshDynamicMenuIfNeeded("RefreshClipboardMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -8909,6 +8932,11 @@ RefreshClipboardMenu:
 if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Clipboard}") ; we don't have this QAP feature in at least one menu
 	or !ClipboardIsFree(A_ThisLabel, intClipboardLength)
 	return
+
+if (g_blnDynamicMenusBackgroundRefresh and g_blnClipboardMenuCacheReady and (Clipboard = g_strClipboardMenuCache))
+	return
+g_strClipboardMenuCache := Clipboard
+g_blnClipboardMenuCacheReady := true
 
 ; Diag(A_ThisLabel, "", "START")
 
@@ -9049,9 +9077,7 @@ return
 DrivesMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshDrivesMenu
+RefreshDynamicMenuIfNeeded("RefreshDrivesMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9089,6 +9115,10 @@ if (g_blnUsageDbEnabled) ; use SQLite usage database
 else ; get data directly from Windows (with variable response time)
 	gosub, GetDrivesMenuListRefresh ; update g_strMenuItemsListDrives
 
+if (g_blnDynamicMenusBackgroundRefresh and (g_strMenuItemsListDrives = g_strDrivesMenuCacheStamp) and StrLen(g_strDrivesMenuCacheStamp))
+	return
+g_strDrivesMenuCacheStamp := g_strMenuItemsListDrives
+
 ; prepare data for new Container
 saMenuItemsTable := Object()
 Loop, Parse, g_strMenuItemsListDrives, `n
@@ -9122,9 +9152,7 @@ RecentFoldersMenuShortcut:
 RecentFilesMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshRecentItemsMenus
+RefreshDynamicMenuIfNeeded("RefreshRecentItemsMenus")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9169,6 +9197,10 @@ if (g_blnUsageDbEnabled) ; use SQLite usage database
 else ; get data directly from Windows (with variable response time)
 	gosub, GetMenusListRecentItemsRefresh ; update g_strMenuItemsListRecentFolders and g_strMenuItemsListRecentFiles
 
+if (g_blnDynamicMenusBackgroundRefresh and (g_strRecentMenusCacheStamp = g_strMenuItemsListRecentFolders . "`n" . g_strMenuItemsListRecentFiles) and StrLen(g_strRecentMenusCacheStamp))
+	return
+g_strRecentMenusCacheStamp := g_strMenuItemsListRecentFolders . "`n" . g_strMenuItemsListRecentFiles
+
 Loop, Parse, % "Folders|Files", |
 	if (o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Recent " . A_LoopField . "}")) ; {Recent Folders} and {Recent Files}
 	{
@@ -9210,9 +9242,7 @@ return
 ReopenFolderMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshReopenFolderMenu
+RefreshDynamicMenuIfNeeded("RefreshReopenFolderMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9229,9 +9259,7 @@ return
 RepeatLastActionsShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshLastActionsMenu
+RefreshDynamicMenuIfNeeded("RefreshLastActionsMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9248,9 +9276,11 @@ return
 ContainerInGuiShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshDynamicMenus
+if !DynamicMenusUseCache()
+{
+	SetCursor(true, "wait")
+	Gosub, RefreshDynamicMenus
+}
 Gosub, RefreshContainerInGuiFromShortcut
 
 Gosub, SetMenuPosition
@@ -9270,9 +9300,7 @@ SwitchFolderMenuShortcut:
 SwitchAppMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshSwitchFolderOrAppMenu
+RefreshDynamicMenuIfNeeded("RefreshSwitchFolderOrAppMenu")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9432,6 +9460,13 @@ if ((A_ThisLabel <> "RefreshReopenFolderMenu")
 	saSwitchAppTable := Object()
 }
 
+; Skip the icon lookup and menu rebuild when the open-window list has not changed.
+strSwitchMenuCacheStamp := ""
+for intIndex, aaFolderOrApp in saFoldersAndAppsList
+	strSwitchMenuCacheStamp .= aaFolderOrApp.strWindowType . "|" . aaFolderOrApp.strWindowId . "|" . aaFolderOrApp.strName . "|" . aaFolderOrApp.strLocationURL . "`n"
+if (g_blnDynamicMenusBackgroundRefresh and (A_ThisLabel <> "RefreshSwitchForMultipleAdd") and (strSwitchMenuCacheStamp = g_strSwitchMenuCacheStamp) and g_blnSwitchMenuCacheReady)
+	return
+
 ; Build menu
 
 Critical, On
@@ -9507,6 +9542,9 @@ if (A_ThisLabel <> "RefreshReopenFolderMenu")
 
 o_Containers.AA[o_L["MenuCurrentFolders"]].LoadFavoritesFromTable(saCurrentFoldersTable)
 o_Containers.AA[o_L["MenuCurrentFolders"]].BuildMenu()
+
+g_strSwitchMenuCacheStamp := strSwitchMenuCacheStamp
+g_blnSwitchMenuCacheReady := true
 
 Critical, Off
 
@@ -9753,9 +9791,7 @@ CollectExplorers(pExplorers)
 TotalCommanderHotlistMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshTotalCommanderHotlist
+RefreshDynamicMenuIfNeeded("RefreshTotalCommanderHotlist")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9783,6 +9819,12 @@ if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{TC Directory hotlist}")
 
 If o_FileManagers.SA[3].TotalCommanderDirMenuFileExist() ; TotalCommander DirMenu file exists
 {
+	FileGetTime, strTCHotlistTime, % g_aaFileManagerTotalCommander.strTCDirMenuFileExpanded
+	strTCHotlistCacheStamp := strTCHotlistTime . "|" . o_Settings.ReadIniValue("MenuHideChar", " ", "Configuration", g_aaFileManagerTotalCommander.strTCIniFileExpanded)
+	if (g_blnDynamicMenusBackgroundRefresh and (strTCHotlistCacheStamp = g_strTCHotlistCacheStamp) and StrLen(g_strTCHotlistCacheStamp))
+		return
+	g_strTCHotlistCacheStamp := strTCHotlistCacheStamp
+
 	; character for hidden menu item - read at each refresh because it can be changed or disabled anytime
 	strMenuHideChar := o_Settings.ReadIniValue("MenuHideChar", " ", "Configuration", g_aaFileManagerTotalCommander.strTCIniFileExpanded) ; empty by default
 	o_Containers.AA[o_L["TCMenuName"]].LoadTCFavoritesFromIniFile(g_aaFileManagerTotalCommander.strTCDirMenuFileExpanded, true
@@ -9801,9 +9843,7 @@ return
 DirectoryOpusFavoritesMenuShortcut:
 ;------------------------------------------------------------
 
-SetCursor(true, "wait")
-
-Gosub, RefreshDirectoryOpusFavorites
+RefreshDynamicMenuIfNeeded("RefreshDirectoryOpusFavorites")
 
 Gosub, SetMenuPosition
 CoordMode, Menu, % (o_Settings.MenuPopup.intPopupMenuPosition.IniValue = 2 ? "Window" : "Screen")
@@ -9829,6 +9869,15 @@ if !o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{DOpus Favorites}")
 
 If FileExist(o_FileManagers.SA[2].AA.strDirectoryOpusFavoritesFile) ; Directory Opus favorites file exists
 {
+	FileGetTime, strDOpusFavoritesTime, % o_FileManagers.SA[2].AA.strDirectoryOpusFavoritesFile
+	FileGetTime, strDOpusLayoutsTime, % o_FileManagers.SA[2].AA.strDirectoryOpusLayoutsFile
+	FileGetTime, strDOpusAliasTime, % o_FileManagers.SA[2].AA.strDirectoryOpusAliasFile
+	strDOpusFavoritesCacheStamp := strDOpusFavoritesTime . "|" . strDOpusLayoutsTime . "|" . strDOpusAliasTime
+		. "|" . g_aaFileManagerDirectoryOpus.blnFileManagerDirectoryOpusShowLayouts . "|" . g_aaFileManagerDirectoryOpus.blnFileManagerDirectoryOpusShowAlias
+	if (g_blnDynamicMenusBackgroundRefresh and (strDOpusFavoritesCacheStamp = g_strDOpusFavoritesCacheStamp) and StrLen(g_strDOpusFavoritesCacheStamp))
+		return
+	g_strDOpusFavoritesCacheStamp := strDOpusFavoritesCacheStamp
+
 	global xmlDirectoryOpusXML := New XML("xml")
 	o_Containers.AA[o_L["DOpusMenuName"]].LoadDirectoryOpusFavoritesFromXML(g_aaFileManagerDirectoryOpus.strDirectoryOpusFavoritesFile) ; RECURSIVE
 	
@@ -9879,6 +9928,10 @@ RefreshLastActionsMenu:
 if !(o_QAPfeatures.aaQAPfeaturesInMenus.HasKey("{Last Actions}")) ; we don't have this QAP features in at least one menu
 	or !StrLen(g_strLastActionsOrderedKeys) ; we don't have actions to repeat
 	return
+
+if (g_blnDynamicMenusBackgroundRefresh and (g_strLastActionsOrderedKeys = g_strLastActionsMenuCacheStamp) and StrLen(g_strLastActionsMenuCacheStamp))
+	return
+g_strLastActionsMenuCacheStamp := g_strLastActionsOrderedKeys
 
 ; Diag(A_ThisLabel, "", "START")
 
@@ -10197,6 +10250,8 @@ if (A_ThisLabel <> "RefreshQAPMenuExternalOnly")
 SetTrayIconRefreshing(false)
 g_blnMenuReady := true
 g_blnRefreshQAPMenuInProgress := false
+if DynamicMenusUseCache()
+	Gosub, RefreshDynamicMenus
 
 if (o_Settings.MenuAdvanced.blnRefreshQAPMenuDebugBeep.IniValue)
 	SoundBeep, 440
@@ -12054,6 +12109,7 @@ g_blnGroupChanged := false
 Gosub, 2GuiClose
 
 g_blnMenuReady := true
+Gosub, InitDynamicMenusBackgroundRefresh
 
 strLanguageCodePrev := ""
 strThemePrev := ""
@@ -22239,6 +22295,7 @@ if (A_ThisLabel = "GuiSaveAndStayFavorites") ; update object of menu in gui
 Gosub, BuildMainMenuWithStatus ; only here we load hotkeys, when user save favorites
 
 g_blnMenuReady := true
+Gosub, InitDynamicMenusBackgroundRefresh
 
 if (A_ThisLabel = "GuiSaveAndStayFavorites")
 	Gosub, GuiShowFromGuiSettings
@@ -23742,7 +23799,8 @@ if (g_blnGetWinInfo)
 	return
 }
 
-SetCursor(true, "wait")
+if !DynamicMenusUseCache()
+	SetCursor(true, "wait")
 
 g_blnAlternativeMenu := (g_strMenuTriggerLabel = "LaunchFromAlternativeMenu")
 g_blnLaunchFromTrayIcon := (g_strMenuTriggerLabel = "LaunchFromTrayIcon") ; make sure it is initialized true or false
@@ -23781,7 +23839,8 @@ if InStr(g_strMenuTriggerLabel, "Mouse")
 }
 
 ; refresh the dynamic menus before showing the main menu
-Gosub, RefreshDynamicMenus
+; when DynamicMenusRefreshIntervalSec > 0, show menus already kept in RAM and only rebuild click-time adaptive menus
+Gosub, RefreshDynamicMenusForPopup
 ToolTip ; clear tooltip after refresh
 
 if !StrLen(g_strShowMenu) ; init if triggered by QAPmessenger (see NavigateFromMsg and LaunchFromMsg)
@@ -23816,9 +23875,12 @@ Gosub, RefreshTotalCommanderHotlist
 Gosub, RefreshDirectoryOpusFavorites
 Gosub, RefreshLastActionsMenu
 Gosub, RefreshContainerInGui
-Gosub, RefreshAdaptiveMenus
+if !(g_blnDynamicMenusBackgroundRefresh)
+	Gosub, RefreshAdaptiveMenus
 
-if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue)
+; attached menus must be current before the main popup is shown
+; in cache mode, also keep detached Recent/Popular/Drives menus warm in RAM
+if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue or DynamicMenusUseCache())
 {
 	Gosub, RefreshPopularMenus
 	Gosub, RefreshRecentItemsMenus
@@ -23826,6 +23888,105 @@ if (o_Settings.MenuPopup.blnRefreshedMenusAttached.IniValue)
 }
 
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusForPopup:
+;------------------------------------------------------------
+
+if DynamicMenusUseCache()
+	Gosub, RefreshAdaptiveMenus ; conditions depend on the window under the mouse / active at click time
+else
+	Gosub, RefreshDynamicMenus
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+InitDynamicMenusBackgroundRefresh:
+;------------------------------------------------------------
+
+if DynamicMenusUseCache()
+{
+	Gosub, ClearDynamicMenusCache
+	Gosub, RefreshDynamicMenusBackground
+	SetTimer, RefreshDynamicMenusBackground, % o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue * 1000
+}
+else
+	SetTimer, RefreshDynamicMenusBackground, Off
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenusBackground:
+;------------------------------------------------------------
+
+if !(g_blnMenuReady)
+	or SettingsUnsaved()
+	or g_blnRefreshQAPMenuInProgress
+	or g_blnDynamicMenusRefreshInProgress
+	or g_blnChangeShortcutInProgress
+	or g_blnChangeHotstringInProgress
+	or g_blnChangeIconInProgress
+	or WinExist("ahk_class #32768") ; a popup menu is currently displayed
+{
+	return
+}
+
+g_blnDynamicMenusRefreshInProgress := true
+g_blnDynamicMenusBackgroundRefresh := true
+Gosub, RefreshDynamicMenus
+g_blnDynamicMenusBackgroundRefresh := false
+g_blnDynamicMenusRefreshInProgress := false
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+DynamicMenusUseCache()
+;------------------------------------------------------------
+{
+	global
+	return (o_Settings.MenuAdvanced.intDynamicMenusRefreshIntervalSec.IniValue > 0)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+ClearDynamicMenusCache:
+;------------------------------------------------------------
+
+g_strClipboardMenuCache := ""
+g_blnClipboardMenuCacheReady := false
+g_strDOpusFavoritesCacheStamp := ""
+g_strSwitchMenuCacheStamp := ""
+g_blnSwitchMenuCacheReady := false
+g_strRecentMenusCacheStamp := ""
+g_aaPopularMenusCacheStamp := Object()
+g_strDrivesMenuCacheStamp := ""
+g_strLastActionsMenuCacheStamp := ""
+g_strTCHotlistCacheStamp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshDynamicMenuIfNeeded(strRefreshLabel)
+; used by detached dynamic-menu shortcuts: refresh now only when cache mode is off
+;------------------------------------------------------------
+{
+	if !DynamicMenusUseCache()
+	{
+		SetCursor(true, "wait")
+		Gosub, %strRefreshLabel%
+	}
+}
 ;------------------------------------------------------------
 
 
@@ -24554,6 +24715,7 @@ Diag(A_ThisLabel, "g_strHotkeyTypeDetected-1", g_strHotkeyTypeDetected)
 
 ; if a menu open from an hotkey, refresh dynamic menus
 if o_ThisFavorite.IsContainer() and InStr("OpenFavoriteFromShortcut|OpenFavoriteFromHotstring|", g_strOpenFavoriteLabel . "|") ; include end marker
+	and !DynamicMenusUseCache()
 	o_ThisFavorite.AA.oSubMenu.RefreshDynamicMenus()
 
 ; before opening the favorite, check if we show the "change folder alert" before opening the selected favorite, if the favorite is a folder or special
@@ -24729,7 +24891,7 @@ if InStr("OpenFavoriteFromShortcut|OpenFavoriteFromHotstring|", g_strOpenFavorit
 		{
 			loop, % saMenu.MaxIndex()
 			; this scans only this menu, not its submenu - QAP features needing to be refreshed may be in submenu...
-				if (saMenu[A_Index].AA.strFavoriteType = "QAP")
+				if (saMenu[A_Index].AA.strFavoriteType = "QAP") and !DynamicMenusUseCache()
 					if (saMenu[A_Index].AA.strFavoriteLocation = "{Clipboard}")
 						Gosub, RefreshClipboardMenu
 					else if InStr("{Switch Folder or App}|{Switch Folder}|{Switch App}|{Current Folders}", saMenu[A_Index].strFavoriteLocation)
@@ -27927,7 +28089,8 @@ return
 GuiQuickLaunch:
 ;------------------------------------------------------------
 
-Gosub, RefreshRecentItemsMenus
+if !DynamicMenusUseCache()
+	Gosub, RefreshRecentItemsMenus
 
 intListViewWidth := 180 ; minimal width
 g_intQuickLaunchGuiMinWidth := intListViewWidth + 6 ; (2 x 3 pixels margins)
@@ -32336,7 +32499,7 @@ ClipboardIsFree(strCaller, ByRef intClipboardLength)
 			return false ; Clipboard locked by another application, already waited max time
 		}
 		
-		if (TickCount64() - intStartTime > o_Settings.Execution.intWaitClipboardFreeMaxSeconds.IniValue * 1000)
+		if (TickCount64() - intStartTime > (g_blnDynamicMenusBackgroundRefresh ? 200 : o_Settings.Execution.intWaitClipboardFreeMaxSeconds.IniValue * 1000))
 		{
 			Diag(A_ThisFunc, "CLIPBOARD_BUSY", TickCount64() - intStartTime . " ms")
 			blnAlreadyBusy := true
