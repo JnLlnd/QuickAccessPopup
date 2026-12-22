@@ -37,6 +37,7 @@ Faster popup
 - show the popup from dynamic menus kept in RAM, and refresh those menus in the background
 - new ini value DynamicMenusRefreshIntervalSec (default 10; 0 restores refresh when the popup opens)
 - while the popup is open, refresh dynamic submenus in place
+- do not activate the file manager before the popup; activate the stored window when a navigate item is chosen
  
 New favorite type "Task"
 - a Task favorite groups in a submenu the favorites (folders, documents, applications, links, etc.) you need to complete a task
@@ -5978,6 +5979,7 @@ arrVar	refactror pseudo-array to simple array
 ListLines, Off
 DetectHiddenWindows, On ; On required for button centering function GuiCenterButtons
 SendMode, Input
+SetBatchLines, -1
 StringCaseSense, Off
 ComObjError(False) ; we will do our own error handling
 
@@ -6125,6 +6127,9 @@ global g_blnPopupDOpusListersStarted := false
 global g_blnPopupDOpusListersTimedOut := false
 global g_blnPopupClipboardBusy := false
 global g_blnPopupSubmenuRefreshWaiting := false
+global g_blnHasAdaptiveMenus := false
+global g_strAdaptiveMenusCacheStamp := ""
+global g_blnChangeFolderInDialogAlertRead := ""
 
 global g_saSubmenuStackPrev := Object() ; simple array of previous menus objects opened in gui
 global g_saSubmenuStackNext := Object() ; simple array of menus objects opened then closes using the Previous arrow
@@ -10045,9 +10050,40 @@ RefreshAdaptiveMenus:
 RefreshAdaptiveMenusFromShortcut:
 ;------------------------------------------------------------
 
+if (A_ThisLabel = "RefreshAdaptiveMenusFromShortcut")
+	g_strAdaptiveMenusCacheStamp := ""
+
+if !(g_blnHasAdaptiveMenus)
+	return
+
+; Adaptive items depend on the window under the mouse. Rebuild only when that target changed.
+strAdaptiveMenusCacheStamp := g_strTargetWinId . "|" . g_strTargetClass . "|" . g_strTargetWinTitle . "|" . g_strTargetProcessName . "|" . g_strTargetControl . "|" . g_strTargetControlId
+if DynamicMenusUseCache() and (strAdaptiveMenusCacheStamp = g_strAdaptiveMenusCacheStamp) and StrLen(g_strAdaptiveMenusCacheStamp)
+	return
+
 for strMenuName, oContainer in o_Containers.AA
 	if (oContainer.AA.blnIsAdaptiveMenu)
 		o_Containers.AA[strMenuName].BuildMenu()
+
+g_strAdaptiveMenusCacheStamp := strAdaptiveMenusCacheStamp
+strAdaptiveMenusCacheStamp := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+RefreshAdaptiveMenuPresence:
+;------------------------------------------------------------
+
+g_blnHasAdaptiveMenus := false
+g_strAdaptiveMenusCacheStamp := ""
+for strMenuName, oContainer in o_Containers.AA
+	if (oContainer.AA.blnIsAdaptiveMenu)
+	{
+		g_blnHasAdaptiveMenus := true
+		break
+	}
 
 return
 ;------------------------------------------------------------
@@ -10125,6 +10161,7 @@ g_intNbLiveFolderItemsMax := o_Settings.MenuAdvanced.intNbLiveFolderItemsMax.Ini
 if InStr(A_ThisLabel, "WithStatus")
 	SetCursor(true, "wait") ; set wait cursor during building menu, was ToolTip, % o_L["ToolTipBuilding"]
 o_MainMenu.BuildMenu(, (InStr(A_ThisLabel, "Init") or InStr(A_ThisLabel, "ManualRefresh"))) ; recurse for submenus, last param for blnInitOrManualRefresh
+Gosub, RefreshAdaptiveMenuPresence
 if InStr(A_ThisLabel, "WithStatus")
 	SetCursor(false)
 
@@ -23818,6 +23855,10 @@ LaunchFromTrayIcon:			; g_strTargetWinId set empty (not required)
 LaunchFromAlternativeMenu:	; g_strTargetWinId set by AlternativeHotkeyMouse/AlternativeHotkeyKeyboard
 ;------------------------------------------------------------
 
+; Hotkey threads start with the auto-execute defaults. Keep the popup path off the 100 ms WinDelay.
+SetWinDelay, -1
+SetControlDelay, -1
+
 if SettingsUnsaved()
 	if SettingsNotSavedReturn()
 		return
@@ -23874,18 +23915,9 @@ else if (g_strMenuTriggerLabel = "LaunchFromReopenMenu")
 else
 	g_strHotkeyTypeDetected := SubStr(g_strMenuTriggerLabel, 1, InStr(g_strMenuTriggerLabel, "Hotkey") - 1) ; "Navigate" or "Launch"
 
-if InStr(g_strMenuTriggerLabel, "Mouse")
-	and (WindowIsExplorer(g_strTargetClass) or WindowIsDirectoryOpus(g_strTargetClass) or WindowIsQAPconnect(g_strTargetWinId)
-		or (WindowIsTotalCommander(g_strTargetClass) and g_strHotkeyTypeDetected = "Navigate"))
-{
-	; to make sure the file manager under the mouse become active
-    ; until v11.5.7 was:
-	; Click
-    ; replaced with:
-    MouseGetPos, , , strWinID
-    WinActivate, ahk_id %strWinID%
-	Sleep, 20
-}
+; Do not activate the file manager before the popup. WinActivate/WinWait can block for
+; 100 ms or more when that window is not already in front. The window id stored at click
+; time is kept, and the target is activated only if the user picks an item.
 
 ; refresh the dynamic menus before showing the main menu
 ; when DynamicMenusRefreshIntervalSec > 0, show menus already kept in RAM and only rebuild click-time adaptive menus
@@ -24335,7 +24367,9 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	; check if we will show the "change folder alert" before opening the selected favorite, if the favorite is a folder
 	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId))
 	{
-		blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
+		if (g_blnChangeFolderInDialogAlertRead = "")
+			g_blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
+		blnChangeFolderInDialogAlertRead := g_blnChangeFolderInDialogAlertRead
 		g_blnShowChangeFolderInDialogAlert := !(blnChangeFolderInDialogAlertRead)
 	}
 	else
@@ -24950,7 +24984,10 @@ if (g_blnShowChangeFolderInDialogAlert and InStrFavoriteType("Folder|Special", o
 		return
 	}
 	IfMsgBox, No
+	{
 		IniWrite, 1, % o_Settings.strIniFile, Global, ChangeFolderInDialogAlertRead
+		g_blnChangeFolderInDialogAlertRead := 1
+	}
 }
 
 ; process Alternative menu keyboard modifiers
@@ -24995,6 +25032,15 @@ Diag(A_ThisLabel, "g_strHotkeyTypeDetected-3", g_strHotkeyTypeDetected)
 Diag(A_ThisLabel, "o_ThisFavorite.OpenFavorite", "BEFORE")
 Diag(A_ThisLabel, "g_strTargetWinId", g_strTargetWinId)
 Diag(A_ThisLabel, "g_strTargetClass", g_strTargetClass)
+
+; The popup no longer activates the file manager before it is shown. Activate the window
+; stored at click time only now, when a navigate item was chosen. The mouse may have moved
+; onto the menu, so this uses the stored id rather than the window under the cursor.
+if (g_strHotkeyTypeDetected = "Navigate") and StrLen(g_strTargetWinId)
+	and (WindowIsExplorer(g_strTargetClass) or WindowIsDirectoryOpus(g_strTargetClass) or WindowIsQAPconnect(g_strTargetWinId)
+		or WindowIsTotalCommander(g_strTargetClass))
+	if (WinExist("A") <> g_strTargetWinId)
+		WinActivate, ahk_id %g_strTargetWinId%
 
 o_ThisFavorite.OpenFavorite(g_strMenuTriggerLabel, g_strOpenFavoriteLabel, g_strTargetWinId, g_strHotkeyTypeDetected) ; returns intResult not used here
 
