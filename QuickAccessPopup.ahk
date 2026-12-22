@@ -6119,7 +6119,7 @@ global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external set
 global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
 global g_intManageTasksSortBy := 1 ; current "Sort by" choice in Manage Tasks (see TaskSortKey)
 global g_blnManageTasksSortDesc := false ; true if Manage Tasks is sorted in descending order (selecting the same "Sort by" choice again toggles the order)
-global g_strManageTasksButtons :="f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageRemove|f_btnTasksManageClose"
+global g_strManageTasksButtons :="f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageFollow|f_btnTasksManageRemove|f_btnTasksManageClose"
 global g_strGoogleClientId := "" ; identifier of QAP at Google, set in the file included below; Google Tasks is not available in QAP if this file is missing
 global g_strGoogleClientSecret := ""
 #Include *i %A_ScriptDir%\_QAP-google-client.ahk
@@ -6132,6 +6132,10 @@ global g_intGoogleStatus := 0 ; HTTP status of the last request to Google, 0 if 
 global g_dicGoogleState ; last synchronized values of tasks by Google identifier (see GoogleStateLoad)
 global g_strGoogleNotesSeparator := "───── Quick Access Popup ─────" ; between the notes and the list of favorites in Google Tasks, not translated and never changed to be always recognized
 global g_intGoogleNotesMax := 8192 ; maximum length of notes in Google Tasks
+global g_strGoogleLogFile := A_WorkingDir . "\GoogleTasks-conflicts.txt" ; values replaced when a task was changed in QAP and in Google Tasks
+global g_blnGoogleSyncInProgress := false
+global g_blnGoogleSyncWarned := false ; warning already displayed by an automatic synchronization
+global g_strGoogleSyncLastResult := "" ; displayed in the Google Tasks dialog box
 global g_strGuiMenuSeparator := "----------------" ;  single-line displayed as line separators, allowed in item names
 global g_strGuiMenuSeparatorShort := "---" ;  short single-line displayed as line separators, allowed in item names
 global g_strGuiDoubleLine := "===" ;  double-line displayed in column break and end of menu indicators, allowed in item names
@@ -7467,6 +7471,8 @@ if !(o_Settings.Launch.blnSnippetsDefaultMenuBuilt.IniValue)
  	Gosub, AddToIniSnippetsDefaultMenu ; modify the ini file Favorites section before reading it
 o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksShowLink", "GoogleTasksShowLink", 0) ; options in the Google Tasks dialog box
 o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksAddFavorites", "GoogleTasksAddFavorites", 1)
+o_Settings.ReadIniOption("GoogleTasks", "blnGoogleTasksAuto", "GoogleTasksAuto", 1)
+Gosub, GoogleTasksSyncSchedule ; first automatic synchronization one minute after startup, then every hour and after saving favorites
 o_Settings.ReadIniOption("Launch", "blnTasksDefaultMenuBuilt", "TasksDefaultMenuBuilt", 0)
 if !(o_Settings.Launch.blnTasksDefaultMenuBuilt.IniValue)
  	Gosub, AddToIniTasksDefaultMenu ; modify the ini file Favorites section before reading it
@@ -15784,6 +15790,7 @@ else ; TaskMenuMarkDone
 {
 	oTaskItem.AA.strTaskStatus := "Done"
 	oTaskItem.AA.strTaskEndDate := GetTaskEndDate("Done", oTaskItem.AA.strTaskEndDate) ; now if no end date yet
+	oTaskItem.AA.strFavoriteDateModified := A_NowUTC
 }
 
 ; save all favorites to ini file, reload favorites objects and rebuild menus (as for Express save)
@@ -21066,9 +21073,13 @@ Gui, 2:Add, Button, x+20 yp vf_btnTasksManagePin gTasksManagePin Disabled
 	, % (StrLen(o_L["DialogTasksManageButtonUnpin"]) > StrLen(o_L["DialogTasksManageButtonPin"]) ? o_L["DialogTasksManageButtonUnpin"] : o_L["DialogTasksManageButtonPin"])
 Gui, 2:Add, Button, x+20 yp vf_btnTasksManageLaunchAll gTasksManageLaunchAll Disabled, % o_L["DialogTasksManageButtonLaunchAll"]
 Gui, 2:Add, Button, x+20 yp vf_btnTasksManageShowMenu gTasksManageShowMenu Disabled, % o_L["DialogTasksManageButtonShowMenu"]
+; synchronization with Google Tasks, always created because of the position of the other buttons (button created with the longest of the two labels)
+Gui, 2:Add, Button, x+20 yp vf_btnTasksManageFollow gTasksManageFollow Disabled
+	, % (StrLen(o_L["DialogTasksManageButtonFollow"]) > StrLen(o_L["DialogTasksManageButtonUnfollow"]) ? o_L["DialogTasksManageButtonFollow"] : o_L["DialogTasksManageButtonUnfollow"])
 Gui, 2:Add, Button, x+20 yp vf_btnTasksManageRemove gTasksManageRemove Disabled, % o_L["DialogTasksManageButtonRemove"]
 Gui, 2:Add, Button, x+20 yp vf_btnTasksManageClose gGuiTasksManageClose, % o_L["GuiClose"]
 GuiControl, 2:, f_btnTasksManagePin, % o_L["DialogTasksManageButtonPin"]
+GuiControl, 2:, f_btnTasksManageFollow, % o_L["DialogTasksManageButtonUnfollow"]
 
 Gosub, TasksManageListLoad
 
@@ -21085,8 +21096,8 @@ intTasksManageMaxWidth := ((intMonitorWorkAreaRight - intMonitorWorkAreaLeft) * 
 if (intTasksManageColumnsWidth > intWidth)
 	GuiControl, 2:Move, f_lvTasksManageList, % "w" . (intTasksManageColumnsWidth < intTasksManageMaxWidth ? intTasksManageColumnsWidth : intTasksManageMaxWidth)
 
-GuiCenterButtons(g_strGui2Hwnd, 10, 5, 20, "f_btnTasksManageEdit", "f_btnTasksManageItems", "f_btnTasksManageDone", "f_btnTasksManagePin"
-	, "f_btnTasksManageLaunchAll", "f_btnTasksManageShowMenu", "f_btnTasksManageRemove", "f_btnTasksManageClose")
+GuiCenterButtons(g_strGui2Hwnd, 10, 5, 10, "f_btnTasksManageEdit", "f_btnTasksManageItems", "f_btnTasksManageDone", "f_btnTasksManagePin"
+	, "f_btnTasksManageLaunchAll", "f_btnTasksManageShowMenu", "f_btnTasksManageFollow", "f_btnTasksManageRemove", "f_btnTasksManageClose")
 
 g_blnManageTasksOpen := true ; before showing the window (used in 2GuiSize)
 Gosub, ShowGui2AndDisableGui1
@@ -21269,6 +21280,8 @@ blnTasksManageReadOnly := false
 blnTasksManagePinReadOnly := false ; pinned state of tasks in collaborative or centralized shared menus is saved in the user's settings file, can be changed if read-only
 blnTasksManageActive := false
 intTasksManageNbPinned := 0
+intTasksManageNbNotFollowed := 0
+blnTasksManageShared := false ; tasks in shared menus are not synchronized with Google Tasks
 for intIndex, oTasksManageTask in saTasksManageSelected
 {
 	if TaskIsInReadOnlyMenu(oTasksManageTask)
@@ -21281,6 +21294,10 @@ for intIndex, oTasksManageTask in saTasksManageSelected
 		blnTasksManageActive := true
 	if (oTasksManageTask.AA.blnTaskPinned)
 		intTasksManageNbPinned++
+	if (SubStr(oTasksManageTask.AA.strTaskGoogleId, 1, 1) = "!")
+		intTasksManageNbNotFollowed++
+	if oTasksManageTask.AA.oParentMenu.FavoriteIsUnderExternalMenu(oTasksManageExternalMenu)
+		blnTasksManageShared := true
 }
 blnTasksManageOne := (intTasksManageNbSelected = 1)
 
@@ -21293,6 +21310,10 @@ GuiControl, 2:, f_btnTasksManagePin
 	, % o_L[(intTasksManageNbSelected > 0 and intTasksManageNbPinned = intTasksManageNbSelected) ? "DialogTasksManageButtonUnpin" : "DialogTasksManageButtonPin"]
 GuiControl, % "2:Enable" . (blnTasksManageOne and saTasksManageSelected[1].AA.oSubMenu.ContainerCount() > 0), f_btnTasksManageLaunchAll
 GuiControl, % "2:Enable" . (blnTasksManageOne and saTasksManageSelected[1].AA.oSubMenu.SA.Length() > 0), f_btnTasksManageShowMenu
+GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageShared and (intTasksManageNbNotFollowed = 0 or intTasksManageNbNotFollowed = intTasksManageNbSelected)
+	and StrLen(g_strGoogleClientId) and StrLen(o_Settings.ReadIniValue("Account", " ", "GoogleTasks"))), f_btnTasksManageFollow ; after the first synchronization
+GuiControl, 2:, f_btnTasksManageFollow
+	, % o_L[(intTasksManageNbSelected > 0 and intTasksManageNbNotFollowed = intTasksManageNbSelected) ? "DialogTasksManageButtonFollow" : "DialogTasksManageButtonUnfollow"]
 GuiControl, % "2:Enable" . (intTasksManageNbSelected > 0 and !blnTasksManageReadOnly), f_btnTasksManageRemove
 
 saTasksManageSelected := ""
@@ -21301,6 +21322,9 @@ blnTasksManageReadOnly := ""
 blnTasksManagePinReadOnly := ""
 blnTasksManageActive := ""
 intTasksManageNbPinned := ""
+intTasksManageNbNotFollowed := ""
+blnTasksManageShared := ""
+oTasksManageExternalMenu := ""
 blnTasksManageOne := ""
 oTasksManageTask := ""
 intIndex := ""
@@ -21334,6 +21358,7 @@ saTasksManageContextItems := [["f_btnTasksManageEdit", o_L["MenuTaskMenuEditThis
 	, ["f_btnTasksManageDone", o_L["MenuTaskMenuMarkAsDone"], "TasksManageMarkDone"]
 	, ["f_btnTasksManagePin", o_L[TasksManageGetSelected()[1].AA.blnTaskPinned ? "MenuTaskMenuUnpin" : "MenuTaskMenuPin"], "TasksManagePin"]
 	, []
+	, ["f_btnTasksManageFollow", o_L[SubStr(TasksManageGetSelected()[1].AA.strTaskGoogleId, 1, 1) = "!" ? "MenuTasksManageFollow" : "MenuTasksManageUnfollow"], "TasksManageFollow"]
 	, ["f_btnTasksManageRemove", o_L["DialogTasksManageButtonRemove"], "TasksManageRemove"]]
 
 for intIndex, saTasksManageContextItem in saTasksManageContextItems
@@ -21363,6 +21388,7 @@ return
 ;------------------------------------------------------------
 TasksManageMarkDone:
 TasksManagePin:
+TasksManageFollow:
 TasksManageRemove:
 ; change the selected tasks in menus objects, enable Save and Cancel in the Customize window and reload the list
 ;------------------------------------------------------------
@@ -21399,6 +21425,7 @@ if (strTasksManageLabel = "TasksManageMarkDone")
 		{
 			oTasksManageTask.AA.strTaskStatus := "Done"
 			oTasksManageTask.AA.strTaskEndDate := GetTaskEndDate("Done", oTasksManageTask.AA.strTaskEndDate) ; now if no end date yet
+			oTasksManageTask.AA.strFavoriteDateModified := A_NowUTC
 			blnTasksManageChanged := true
 		}
 		else if (g_blnManageTasksMenuReloaded)
@@ -21427,6 +21454,37 @@ else if (strTasksManageLabel = "TasksManagePin")
 	if (blnTasksManagePin and blnTasksManageChanged)
 		g_blnHasPinnedTasks := true ; scan menus for pinned tasks when rebuilding the Main menu
 }
+else if (strTasksManageLabel = "TasksManageFollow")
+{
+	; start or stop synchronizing tasks with Google Tasks: the identifier of a task not followed starts with "!"
+	if !saTasksManageSelected.Length()
+	{
+		Gosub, TasksManageActionCleanup
+		return
+	}
+	saTasksManageToRemove := Object()
+	if (SubStr(saTasksManageSelected[1].AA.strTaskGoogleId, 1, 1) = "!") ; button is enabled only if all selected tasks have the same state
+	{
+		for intIndex, oTasksManageTask in saTasksManageSelected
+			oTasksManageTask.AA.strTaskGoogleId := SubStr(oTasksManageTask.AA.strTaskGoogleId, 2)
+		blnTasksManageChanged := true
+	}
+	else
+	{
+		for intIndex, oTasksManageTask in saTasksManageSelected
+			if StrLen(oTasksManageTask.AA.strTaskGoogleId) and (TaskItemsCount(oTasksManageTask) = 0)
+				saTasksManageToRemove.Push(oTasksManageTask)
+		MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogTasksManageUnfollowPrompt"], saTasksManageSelected.Length(), saTasksManageToRemove.Length(), g_strAppNameText)
+		IfMsgBox, No
+		{
+			Gosub, TasksManageActionCleanup
+			return
+		}
+		for intIndex, oTasksManageTask in saTasksManageSelected
+			oTasksManageTask.AA.strTaskGoogleId := "!" . oTasksManageTask.AA.strTaskGoogleId
+		blnTasksManageChanged := true
+	}
+}
 else ; TasksManageRemove
 {
 	if !saTasksManageSelected.Length()
@@ -21442,7 +21500,12 @@ else ; TasksManageRemove
 		Gosub, TasksManageActionCleanup
 		return
 	}
-	for intIndex, oTasksManageTask in saTasksManageSelected
+	saTasksManageToRemove := saTasksManageSelected
+}
+
+if IsObject(saTasksManageToRemove) ; selected tasks, or the tasks without items when they are not followed anymore
+{
+	for intIndex, oTasksManageTask in saTasksManageToRemove
 	{
 		if TasksManageIsInRemovedContainer(oTasksManageTask) ; already removed with a selected parent task
 			continue
@@ -21484,6 +21547,7 @@ TasksManageActionCleanup:
 strTasksManageLabel := ""
 saTasksManageSelected := ""
 saTasksManageToChange := ""
+saTasksManageToRemove := ""
 oTasksManageTask := ""
 blnTasksManageChanged := ""
 blnTasksManagePin := ""
@@ -21919,6 +21983,9 @@ Gui, 2:Add, CheckBox, % "x10 y+15 w560 vf_blnGoogleTasksAddFavorites gGoogleTask
 	, % o_L["DialogGoogleTasksOptionFavorites"]
 Gui, 2:Add, CheckBox, % "x10 y+10 w560 vf_blnGoogleTasksShowLink gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksShowLink.IniValue ? "Checked" : "")
 	, % L(o_L["DialogGoogleTasksOptionLink"], o_L["MenuTaskMenuOpenGoogleTasks"])
+Gui, 2:Add, CheckBox, % "x10 y+10 w560 vf_blnGoogleTasksAuto gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksAuto.IniValue ? "Checked" : "")
+	, % o_L["DialogGoogleTasksOptionAuto"]
+Gui, 2:Add, Link, x10 y+10 w560 gGuiGoogleTasksExcluded, % "<a>" . o_L["DialogGoogleTasksExcluded"] . "</a>"
 Gui, 2:Add, Edit, x10 y+15 w560 r12 ReadOnly vf_strGoogleTasksStatus
 
 Gui, 2:Add, Button, x10 y+15 vf_btnGoogleTasksSync gGoogleTasksSync, % o_L["DialogGoogleTasksButtonSync"]
@@ -21991,6 +22058,8 @@ GuiControlGet, blnGoogleTasksOptionTemp, 2:, %A_GuiControl%
 o_Settings.GoogleTasks[SubStr(A_GuiControl, 3)].WriteIni(blnGoogleTasksOptionTemp) ; option name is the control name without "f_"
 if (A_GuiControl = "f_blnGoogleTasksShowLink")
 	Gosub, RefreshQAPMenu ; rebuild the menus, does nothing if the Customize window has unsaved changes (menus are rebuilt when saving)
+else
+	Gosub, GoogleTasksSyncSchedule
 blnGoogleTasksOptionTemp := ""
 
 return
@@ -21999,58 +22068,274 @@ return
 
 ;------------------------------------------------------------
 GoogleTasksSync:
-; "Synchronize now" button in the Google Tasks dialog box: send the tasks changed in QAP to Google Tasks
+GoogleTasksSyncAuto:
+; "Synchronize now" button in the Google Tasks dialog box, or automatic synchronization (timer, see GoogleTasksSyncSchedule)
+; 1) read the tasks in Google Tasks; 2) apply their changes to the QAP tasks and import the new ones; 3) send the changes made in QAP to Google Tasks
 ; the dialog box is disabled during the synchronization, it also keeps the Customize window disabled
 ;------------------------------------------------------------
 
-Gui, 2:+OwnDialogs
-if SettingsUnsaved()
+if (g_blnGoogleSyncInProgress) ; check before changing variables of the synchronization in progress
 {
-	Oops(2, o_L["DialogGoogleTasksSyncSaveFirst"])
+	if (A_ThisLabel = "GoogleTasksSync")
+		Oops(2, o_L["DialogGoogleTasksSyncInProgress"])
+	return
+}
+if (A_ThisLabel = "GoogleTasksSyncAuto")
+{
+	if !GoogleSyncAutoEnabled()
+		return
+	if !GoogleSyncAutoAllowed() ; QAP is being used, try again later
+	{
+		SetTimer, GoogleTasksSyncAuto, -300000
+		return
+	}
+}
+else
+{
+	Gui, 2:+OwnDialogs
+	if SettingsUnsaved()
+	{
+		Oops(2, o_L["DialogGoogleTasksSyncSaveFirst"])
+		return
+	}
+}
+
+g_blnGoogleSyncInProgress := true
+blnGoogleSyncAuto := (A_ThisLabel = "GoogleTasksSyncAuto")
+strGoogleSyncWindowId := (blnGoogleSyncAuto ? 0 : g_strGui2Hwnd)
+strGoogleSyncResult := ""
+intGoogleSyncNextMs := -3600000 ; next automatic synchronization in one hour
+if !(blnGoogleSyncAuto)
+	Gui, 2:+Disabled
+
+; 1) read Google Tasks
+
+GoogleTasksShowStatus(strGoogleSyncWindowId, o_L["DialogGoogleTasksStatusChecking"])
+GoogleStateLoad() ; can be changed by another computer sharing the settings file
+oGoogleSync := Object()
+strGoogleSyncError := GoogleRead(oGoogleSync)
+strGoogleSyncAccount := o_Settings.ReadIniValue("Account", " ", "GoogleTasks") ; empty before the first synchronization
+if !StrLen(strGoogleSyncError) and StrLen(strGoogleSyncAccount) and !GoogleIsSame(strGoogleSyncAccount, oGoogleSync.defaultList)
+{
+	strGoogleSyncError := o_L["DialogGoogleTasksSyncOtherAccount"]
+	if !(blnGoogleSyncAuto)
+	{
+		MsgBox, 52, %g_strAppNameText%, % strGoogleSyncError . "`n`n" . o_L["DialogGoogleTasksSyncOtherAccountPrompt"]
+		IfMsgBox, Yes
+		{
+			Settings.BackupIniFile(o_Settings.strIniFile)
+			IniDelete, % o_Settings.strIniFile, GoogleTasksState
+			IniDelete, % o_Settings.strIniFile, GoogleTasks, Account
+			GoogleStateLoad()
+			strGoogleSyncAccount := ""
+			strGoogleSyncError := ""
+		}
+	}
+}
+blnGoogleSyncContinue := !StrLen(strGoogleSyncError)
+if (blnGoogleSyncContinue and blnGoogleSyncAuto and !GoogleSyncAutoAllowed()) ; QAP was used while waiting for Google
+{
+	blnGoogleSyncContinue := false
+	intGoogleSyncNextMs := -300000
+}
+
+; confirm the first synchronization, then only if there are many tasks to add or remove
+
+if (blnGoogleSyncContinue)
+{
+	saGoogleSyncStates := Object()
+	GoogleResolveIds(oGoogleSync, saGoogleSyncStates)
+	saGoogleSyncImports := GoogleTasksToImport(oGoogleSync)
+	strGoogleSyncImportNames := ""
+	for intIndex, oGoogleSyncTask in saGoogleSyncImports
+		if (intIndex <= 15)
+			strGoogleSyncImportNames .= "- " . oGoogleSyncTask.title . "`n"
+		else if (intIndex = 16)
+			strGoogleSyncImportNames .= "...`n"
+	intGoogleSyncRemoved := GoogleTasksDeletedCount(oGoogleSync)
+	GoogleSyncPlan(intGoogleSyncNew, strGoogleSyncNewNames)
+
+	if (saGoogleSyncImports.Length() > 10 or intGoogleSyncNew > 10 or intGoogleSyncRemoved > 10)
+		or (!StrLen(strGoogleSyncAccount) and (saGoogleSyncImports.Length() or intGoogleSyncNew or intGoogleSyncRemoved))
+		if (blnGoogleSyncAuto)
+		{
+			strGoogleSyncError := o_L["DialogGoogleTasksSyncToConfirm"]
+			blnGoogleSyncContinue := false
+		}
+		else
+		{
+			MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogGoogleTasksSyncConfirm"], saGoogleSyncImports.Length(), strGoogleSyncImportNames
+				, intGoogleSyncNew, strGoogleSyncNewNames, intGoogleSyncRemoved, g_strAppNameText)
+			IfMsgBox, No
+				blnGoogleSyncContinue := false
+			else
+				Settings.BackupIniFile(o_Settings.strIniFile)
+		}
+}
+
+if (blnGoogleSyncContinue)
+{
+	; 2) apply the changes made in Google Tasks; the menus cannot be used until the favorites are saved and reloaded
+
+	g_blnMenuReady := false
+	blnGoogleSyncChanged := GoogleResolveIds(oGoogleSync, saGoogleSyncStates) ; again, objects could be reloaded while waiting for the confirmation
+	if GoogleMerge(oGoogleSync, saGoogleSyncStates, strGoogleSyncResult)
+		blnGoogleSyncChanged := true
+	if (blnGoogleSyncChanged)
+		Gosub, GoogleTasksSyncSaveFavorites
+	g_blnMenuReady := true
+	for intIndex, oGoogleSyncState in saGoogleSyncStates ; after saving the favorites, because synchronized values are reloaded from the settings file with them
+		GoogleStateSave(oGoogleSyncState)
+	IniWrite, % oGoogleSync.defaultList, % o_Settings.strIniFile, GoogleTasks, Account ; the default list identifies the Google account
+
+	; 3) send the changes made in QAP
+
+	saGoogleSyncPlan := GoogleSyncPlan(intGoogleSyncNew, strGoogleSyncNewNames, strGoogleSyncNotSent)
+	strGoogleSyncResult .= GoogleSyncRun(saGoogleSyncPlan, strGoogleSyncWindowId, oGoogleSync)
+		. (StrLen(strGoogleSyncNotSent) ? "`r`n`r`n" . strGoogleSyncNotSent : "")
+	if (!blnGoogleSyncAuto or GoogleSyncAutoAllowed()) ; else identifiers will be found in the synchronized values next time (see GoogleResolveIds)
+		if GoogleSyncSetIds(saGoogleSyncPlan)
+			Gosub, GoogleTasksSyncSaveFavorites
+}
+
+if StrLen(strGoogleSyncError)
+	strGoogleSyncResult := strGoogleSyncError
+if StrLen(strGoogleSyncResult)
+{
+	FormatTime, strGoogleSyncTime, , Time
+	g_strGoogleSyncLastResult := L(o_L["DialogGoogleTasksSyncLast"], strGoogleSyncTime) . "`r`n" . strGoogleSyncResult
+}
+if (blnGoogleSyncAuto and StrLen(strGoogleSyncError) and !GoogleIsSame(strGoogleSyncError, o_L["DialogGoogleTasksErrorNetwork"]) and !g_blnGoogleSyncWarned)
+{
+	g_blnGoogleSyncWarned := true ; only once per session
+	TrayTip, % o_L["DialogGoogleTasks"], %strGoogleSyncError%, , 18 ; 2 warning icon + 16 no sound
+}
+
+g_blnGoogleSyncInProgress := false
+if !(blnGoogleSyncAuto)
+{
+	Gui, 2:-Disabled
+	GoogleTasksShowStatus(strGoogleSyncWindowId)
+}
+else
+	GoogleTasksShowStatus(g_strGui2Hwnd) ; if the dialog box was opened during the synchronization
+if GoogleSyncAutoEnabled()
+	SetTimer, GoogleTasksSyncAuto, %intGoogleSyncNextMs%
+
+blnGoogleSyncAuto := ""
+strGoogleSyncWindowId := ""
+strGoogleSyncResult := ""
+intGoogleSyncNextMs := ""
+oGoogleSync := ""
+strGoogleSyncError := ""
+strGoogleSyncAccount := ""
+blnGoogleSyncContinue := ""
+blnGoogleSyncChanged := ""
+saGoogleSyncStates := ""
+saGoogleSyncImports := ""
+strGoogleSyncImportNames := ""
+intGoogleSyncRemoved := ""
+intGoogleSyncNew := ""
+strGoogleSyncNewNames := ""
+strGoogleSyncNotSent := ""
+saGoogleSyncPlan := ""
+oGoogleSyncTask := ""
+oGoogleSyncState := ""
+strGoogleSyncTime := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksSyncSaveFavorites:
+; save all favorites, reload favorites objects and rebuild menus (as in TaskMenuMarkDone), then refresh the list of the Customize window
+;------------------------------------------------------------
+
+Gui, 1:Default ; required by GuiSaveAndDoNothing
+strGoogleSyncMenuInGui := o_MenuInGui.AA.strMenuPath
+Gosub, GuiSaveAndDoNothing
+if !SearchIsVisible()
+	o_MenuInGui := (o_Containers.AA.HasKey(strGoogleSyncMenuInGui) ? o_Containers.AA[strGoogleSyncMenuInGui] : o_MainMenu)
+Gosub, LoadFavoritesInGui
+if !(blnGoogleSyncAuto)
+	Gui, 2:Default
+strGoogleSyncMenuInGui := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksSyncSchedule:
+; synchronize in one minute: after launching QAP, saving favorites or enabling the automatic synchronization
+;------------------------------------------------------------
+
+if !(g_blnGoogleSyncInProgress) and GoogleSyncAutoEnabled()
+	SetTimer, GoogleTasksSyncAuto, -60000
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GuiGoogleTasksExcluded:
+; list of the Google tasks not followed in QAP, with a button to import them again at the next synchronization
+;------------------------------------------------------------
+
+if (g_blnGoogleSyncInProgress)
+	return
+
+GoogleStateLoad()
+saGoogleExcluded := GoogleExcludedTasks()
+if !saGoogleExcluded.Length()
+{
+	Gui, 2:+OwnDialogs
+	MsgBox, 64, %g_strAppNameText%, % o_L["DialogGoogleTasksExcludedNone"]
 	return
 }
 
-strGoogleTasksWindowId := g_strGui2Hwnd
-GoogleStateLoad() ; can be changed by another computer sharing the settings file
-saGoogleTasksPlan := GoogleSyncPlan(intGoogleTasksNew, strGoogleTasksNewNames, strGoogleTasksNotSent)
-if (intGoogleTasksNew)
-{
-	MsgBox, 36, %g_strAppNameText%, % L(o_L["DialogGoogleTasksSyncConfirm"], intGoogleTasksNew, strGoogleTasksNewNames)
-	IfMsgBox, No
-	{
-		saGoogleTasksPlan := ""
-		return
-	}
-	Settings.BackupIniFile(o_Settings.strIniFile)
-}
-
+Gui, 3:New, +Hwndg_strGui3Hwnd, % o_L["DialogGoogleTasksExcluded"]
+Gui, 3:+Owner2
+if (g_blnUseColors)
+	Gui, 3:Color, %g_strGuiWindowColor%
+Gui, 3:Add, Text, x10 y10 w400, % L(o_L["DialogGoogleTasksExcludedIntro"], g_strAppNameText)
+Gui, 3:Add, ListBox, x10 y+10 w400 r12 Multiple AltSubmit vf_lstGoogleExcluded
+for intIndex, oGoogleExcluded in saGoogleExcluded
+	GuiControl, 3:, f_lstGoogleExcluded, % StrReplace(oGoogleExcluded.gTitle, "|", "¦") ; pipe is the items separator
+Gui, 3:Add, Button, x10 y+15 vf_btnGoogleExcludedFollow gGoogleTasksExcludedFollow, % o_L["DialogGoogleTasksExcludedFollow"]
+Gui, 3:Add, Button, x+20 yp vf_btnGoogleExcludedClose g3GuiClose, % o_L["GuiClose"]
+Gui, 3:Default ; required by GuiCenterButtons
+GuiCenterButtons(g_strGui3Hwnd, 10, 5, 20, "f_btnGoogleExcludedFollow", "f_btnGoogleExcludedClose")
+Gui, 3:Add, Text
+CalculateTopGuiPosition(g_strGui3Hwnd, g_strGui2Hwnd, intX, intY)
+Gui, 3:Show, AutoSize x%intX% y%intY%
 Gui, 2:+Disabled
-GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusChecking"])
-strGoogleTasksResult := GoogleSyncRun(saGoogleTasksPlan, strGoogleTasksWindowId)
-	. (StrLen(strGoogleTasksNotSent) ? "`r`n`r`n" . strGoogleTasksNotSent : "")
 
-; save the identifiers of the new tasks in favorites, reload favorites objects and rebuild menus (as in TaskMenuMarkDone)
-if GoogleSyncSetIds(saGoogleTasksPlan)
+oGoogleExcluded := ""
+intX := ""
+intY := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksExcludedFollow:
+;------------------------------------------------------------
+
+Gui, 3:Submit, NoHide
+Loop, Parse, f_lstGoogleExcluded, |
 {
-	Gui, 1:Default ; required by GuiSaveAndDoNothing
-	strGoogleTasksMenuInGui := o_MenuInGui.AA.strMenuPath
-	Gosub, GuiSaveAndDoNothing
-	if !SearchIsVisible()
-		o_MenuInGui := (o_Containers.AA.HasKey(strGoogleTasksMenuInGui) ? o_Containers.AA[strGoogleTasksMenuInGui] : o_MainMenu)
-	Gosub, LoadFavoritesInGui
-	Gui, 2:Default
+	oGoogleExcluded := saGoogleExcluded[A_LoopField]
+	oGoogleExcluded.excluded := 2 ; to import at the next synchronization
+	GoogleStateSave(oGoogleExcluded)
 }
-
-Gui, 2:-Disabled
-GoogleTasksShowStatus(strGoogleTasksWindowId, , strGoogleTasksResult)
-
-saGoogleTasksPlan := ""
-intGoogleTasksNew := ""
-strGoogleTasksNewNames := ""
-strGoogleTasksNotSent := ""
-strGoogleTasksWindowId := ""
-strGoogleTasksResult := ""
-strGoogleTasksMenuInGui := ""
+if StrLen(f_lstGoogleExcluded)
+	GuiControl, 2:, f_strGoogleTasksStatus, % o_L["DialogGoogleTasksExcludedNextSync"]
+oGoogleExcluded := ""
+saGoogleExcluded := ""
+Gosub, 3GuiClose
 
 return
 ;------------------------------------------------------------
@@ -22084,6 +22369,8 @@ GoogleStateLoad()
 ; - title, due, deadline (YYYYMMDD), status ("needsAction" or "completed" with the end date)
 ; - notesHash: hash of the QAP notes; favoritesHash and favoritesLines: hash and number of lines of the list of favorites added to the notes
 ; - created: creation date of the QAP favorite, to recognize the original task if it is copied in QAP
+; - gTitle, gDue, gDeadline, gStatus, gNotesHash, gParent: values in Google Tasks if different from QAP (see GoogleStateDefaults); category: QAP category
+; - excluded: 1 if the user does not want to follow this Google task in QAP, 2 to import it again at the next synchronization
 ; - index: number of the value in the ini file
 ;------------------------------------------------------------
 {
@@ -22122,13 +22409,748 @@ GoogleStateSave(oState)
 ;------------------------------------------------------------
 {
 	if !(oState.index)
-		oState.index := g_dicGoogleState.Count + 1
+	{
+		intLastIndex := 0
+		for strId in g_dicGoogleState
+			if (g_dicGoogleState.Item(strId).index > intLastIndex)
+				intLastIndex := g_dicGoogleState.Item(strId).index
+		oState.index := intLastIndex + 1 ; numbers must be continuous, see GoogleStateLoad
+	}
 	g_dicGoogleState.Item(oState.id) := oState
-	strState := ""
-	for strName, strValue in oState ; not JSON.Dump() because it does not support emojis
-		strState .= (StrLen(strState) ? "," : "") . """" . strName . """:" . GoogleJsonString(strValue)
-	strState := "{" . strState . "}" ; one line, in ASCII
+	strState := GoogleStateText(oState)
 	IniWrite, %strState%, % o_Settings.strIniFile, GoogleTasksState, % "Task" . oState.index
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleStateText(oState)
+; return the synchronized values of a task as a JSON object, one line in ASCII; JSON.Dump() is not used because it does not support emojis
+;------------------------------------------------------------
+{
+	strState := ""
+	for strName, strValue in oState
+		strState .= (StrLen(strState) ? "," : "") . """" . strName . """:" . GoogleJsonString(strValue)
+	return "{" . strState . "}"
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSyncAutoEnabled()
+; return true if tasks can be synchronized automatically: option enabled, connected on this computer and first synchronization already confirmed
+;------------------------------------------------------------
+{
+	return (StrLen(g_strGoogleClientId) and o_Settings.GoogleTasks.blnGoogleTasksAuto.IniValue
+		and StrLen(o_Settings.ReadIniValue("Account", " ", "GoogleTasks")) and StrLen(GoogleLoadRefreshToken()))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSyncAutoAllowed()
+; return false if favorites cannot be reloaded now: menus not ready, Customize window visible or with unsaved changes, or dialog box open
+;------------------------------------------------------------
+{
+	global g_blnMenuReady, g_blnRefreshQAPMenuInProgress, g_strGui1Hwnd, g_strGui2Hwnd
+
+	return (g_blnMenuReady and !g_blnRefreshQAPMenuInProgress and !SettingsUnsaved()
+		and !DllCall("IsWindowVisible", "Ptr", g_strGui1Hwnd) and !(g_strGui2Hwnd and DllCall("IsWindow", "Ptr", g_strGui2Hwnd)))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleRead(oSync)
+; read the lists and tasks of the user in Google Tasks; return an empty string if OK, else an error message; set in oSync:
+; - defaultList: identifier of the default list; lists: titles by identifier
+; - tasks: active tasks by identifier (see GoogleTaskFromJson), and the synchronized tasks completed or deleted in Google Tasks
+;------------------------------------------------------------
+{
+	oSync.lists := ComObjCreate("Scripting.Dictionary") ; Google identifiers are case sensitive, keys of Object() are not
+	oSync.tasks := ComObjCreate("Scripting.Dictionary")
+
+	oDefaultList := GoogleApi("GET", "users/@me/lists/@default")
+	if !IsObject(oDefaultList)
+		return oDefaultList
+	oSync.defaultList := oDefaultList.id
+
+	strPageToken := ""
+	Loop
+	{
+		oResponse := GoogleApi("GET", "users/@me/lists?maxResults=100" . (StrLen(strPageToken) ? "&pageToken=" . UriEncode(strPageToken) : ""))
+		if !IsObject(oResponse)
+			return oResponse
+		for intIndex, oList in oResponse.items
+			oSync.lists.Item(oList.id) := "" . oList.title
+		strPageToken := oResponse.nextPageToken
+	} until !StrLen(strPageToken)
+
+	for strListId in oSync.lists
+	{
+		strPageToken := ""
+		Loop
+		{
+			oResponse := GoogleApi("GET", "lists/" . strListId . "/tasks?maxResults=100&showCompleted=false" . (StrLen(strPageToken) ? "&pageToken=" . UriEncode(strPageToken) : ""))
+			if !IsObject(oResponse)
+				return oResponse
+			for intIndex, oTask in oResponse.items
+				oSync.tasks.Item(oTask.id) := GoogleTaskFromJson(oTask, strListId)
+			strPageToken := oResponse.nextPageToken
+		} until !StrLen(strPageToken)
+	}
+
+	; synchronized tasks not active anymore: completed or deleted?
+	saMissing := Object() ; do not change g_dicGoogleState or keep its enumerator while waiting for Google
+	for strId in g_dicGoogleState
+	{
+		oState := g_dicGoogleState.Item(strId)
+		GoogleStateDefaults(oState)
+		if !(oState.excluded) and (oState.gStatus = "needsAction") and !oSync.tasks.Exists(strId) and StrLen(oState.list)
+			saMissing.Push({id: strId, list: oState.list})
+	}
+	for intIndex, oMissing in saMissing
+	{
+		oTask := GoogleApi("GET", "lists/" . oMissing.list . "/tasks/" . oMissing.id)
+		if IsObject(oTask)
+			oSync.tasks.Item(oMissing.id) := GoogleTaskFromJson(oTask, oMissing.list)
+		else if (g_intGoogleStatus = 404)
+			oSync.tasks.Item(oMissing.id) := {id: oMissing.id, deleted: true}
+		else
+			return oTask
+	}
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTaskFromJson(oTask, strListId)
+; return the values of a Google task: dates as YYYYMMDD, updated as YYYYMMDDHH24MISS (UTC) and completed as YYYYMMDDHH24MISS (local time)
+;------------------------------------------------------------
+{
+	oValues := Object()
+	oValues.id := oTask.id
+	oValues.list := strListId
+	oValues.parent := oTask.parent
+	oValues.position := oTask.position
+	oValues.url := oTask.webViewLink
+	oValues.deleted := (oTask.deleted ? true : false)
+	oValues.title := Trim(oTask.title, " `t`r`n")
+	oValues.due := SubStr(StrReplace(oTask.due, "-"), 1, 8)
+	oDate := oTask.deadline.date
+	oValues.deadline := (oDate.year ? Format("{:04}{:02}{:02}", oDate.year, oDate.month, oDate.day) : "")
+	oValues.status := (oTask.status = "completed" ? "completed" : "needsAction")
+	oValues.completed := (StrLen(oTask.completed) ? GoogleDateTimeLocal(oTask.completed) : "")
+	oValues.notes := oTask.notes
+	oValues.updated := SubStr(RegExReplace(oTask.updated, "[^0-9]"), 1, 14)
+	oValues.links := oTask.links
+	return oValues
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleStateDefaults(oState)
+; set the values as they were in Google Tasks (prefix "g") if they were not saved yet: at first they are the same as in QAP
+;------------------------------------------------------------
+{
+	if oState.HasKey("gStatus")
+		return
+	oState.gTitle := oState.title
+	oState.gDue := oState.due
+	oState.gDeadline := oState.deadline
+	oState.gStatus := StrSplit(oState.status, "|")[1]
+	oState.gNotesHash := oState.notesHash
+	oState.gParent := oState.parent
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleStateSetGoogle(oState, oGoogle)
+; remember all the values of a task as they are in Google Tasks
+;------------------------------------------------------------
+{
+	oState.gTitle := oGoogle.title
+	oState.gDue := oGoogle.due
+	oState.gDeadline := oGoogle.deadline
+	oState.gStatus := oGoogle.status
+	oState.gNotesHash := GoogleSha256Base64Url(GoogleNotesUser(oGoogle.notes, oState, blnReliable))
+	oState.gParent := oGoogle.parent
+	if StrLen(oGoogle.url)
+		oState.url := oGoogle.url
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleResolveIds(oSync, saStates)
+; link each synchronized task to only one QAP task, in oSync.items: QAP tasks (Container.Item) by identifier
+; add to saStates the synchronized values to save; return true if favorites must be saved
+; an identifier starting with "!" is a task that the user does not want to follow
+;------------------------------------------------------------
+{
+	oSync.items := ComObjCreate("Scripting.Dictionary")
+	oSync.itemsOrder := Object()
+	aaNotLinked := Object()
+	blnChanged := false
+
+	saTasks := Object()
+	o_MainMenu.CollectTasks(saTasks)
+	for intKey, oItem in saTasks
+	{
+		if oItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
+			continue
+		strId := oItem.AA.strTaskGoogleId
+		if (SubStr(strId, 1, 1) = "!")
+			continue
+
+		if StrLen(strId) and !IsObject(GoogleState(strId))
+			if oSync.tasks.Exists(strId) and !(oSync.tasks.Item(strId).deleted)
+			{
+				; synchronized values were lost: the differences are considered as changes made in QAP
+				oGoogle := oSync.tasks.Item(strId)
+				oState := {id: strId, list: oGoogle.list, parent: oGoogle.parent, created: oItem.AA.strFavoriteDateCreated
+					, title: oGoogle.title, due: oGoogle.due, deadline: oGoogle.deadline, status: oGoogle.status, favoritesHash: "", favoritesLines: 0}
+				GoogleStateSetGoogle(oState, oGoogle)
+				oState.notesHash := oState.gNotesHash
+				g_dicGoogleState.Item(strId) := oState
+				saStates.Push(oState)
+			}
+			else
+				strId := ""
+		if StrLen(strId) and oSync.items.Exists(strId) ; copied task: keep the identifier only for the original
+			if (oItem.AA.strFavoriteDateCreated = GoogleState(strId).created)
+			{
+				oSync.items.Item(strId).AA.strTaskGoogleId := ""
+				blnChanged := true
+			}
+			else
+				strId := ""
+
+		if !GoogleIsSame(strId, oItem.AA.strTaskGoogleId)
+		{
+			oItem.AA.strTaskGoogleId := strId
+			blnChanged := true
+		}
+		if StrLen(strId)
+			oSync.items.Item(strId) := oItem
+		else
+			aaNotLinked[oItem.AA.strFavoriteDateCreated . "|" . GoogleTaskValues(oItem).title] := oItem
+	}
+
+	; tasks added to Google Tasks, but their identifiers could not be saved in favorites
+	for strId in g_dicGoogleState
+	{
+		oState := g_dicGoogleState.Item(strId)
+		strKey := oState.created . "|" . oState.title
+		if !(oState.excluded) and !oSync.items.Exists(strId) and aaNotLinked.HasKey(strKey)
+		{
+			oItem := aaNotLinked[strKey]
+			aaNotLinked.Delete(strKey)
+			oItem.AA.strTaskGoogleId := strId
+			oSync.items.Item(strId) := oItem
+			blnChanged := true
+		}
+	}
+	return blnChanged
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksToImport(oSync)
+; return the active Google tasks not linked to a QAP task, in the order of Google Tasks with subtasks at the end
+; excluded tasks and their subtasks are skipped
+;------------------------------------------------------------
+{
+	aaSorted := Object() ; string keys are enumerated in alphabetical order
+	intOrder := 0
+	for strId in oSync.tasks
+	{
+		oGoogle := oSync.tasks.Item(strId)
+		oState := GoogleState(strId)
+		if (oGoogle.deleted or oGoogle.status <> "needsAction" or !StrLen(oGoogle.title) or oSync.items.Exists(strId))
+			or (IsObject(oState) and oState.excluded <> 2) ; 2: excluded task that the user wants to follow again
+			or (GoogleState(oGoogle.parent).excluded = 1)
+			continue
+		intOrder++
+		aaSorted[(StrLen(oGoogle.parent) ? "2" : "1") . "|" . oSync.lists.Item(oGoogle.list) . "|" . oGoogle.position . "|" . Format("{:06}", intOrder)] := oGoogle
+	}
+	saImports := Object()
+	for strKey, oGoogle in aaSorted
+		saImports.Push(oGoogle)
+	return saImports
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksDeletedCount(oSync)
+; return the number of QAP tasks deleted in Google Tasks
+;------------------------------------------------------------
+{
+	intCount := 0
+	for strId in oSync.items
+		if oSync.tasks.Exists(strId) and (oSync.tasks.Item(strId).deleted)
+			intCount++
+	return intCount
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleMerge(oSync, saStates, ByRef strResult)
+; apply the changes made in Google Tasks to the QAP tasks and import the new tasks; there is no waiting here, all values are already received
+; add to saStates the synchronized values to save after the favorites; return true if favorites must be saved
+;------------------------------------------------------------
+{
+	intUpdated := 0
+	intRemoved := 0
+	intKept := 0
+	intConflicts := 0
+	saDeleted := Object()
+
+	for strId in oSync.items
+	{
+		oItem := oSync.items.Item(strId)
+		oState := GoogleState(strId)
+		strStateBefore := GoogleStateText(oState)
+		GoogleStateDefaults(oState)
+		if (oState.excluded)
+			oState.excluded := 0 ; followed again
+		if oSync.tasks.Exists(strId)
+			if (oSync.tasks.Item(strId).deleted)
+				saDeleted.Push(oItem)
+			else if GoogleMergeTask(oItem, oState, oSync.tasks.Item(strId), oSync, intConflicts)
+				intUpdated++
+		if !GoogleIsSame(GoogleStateText(oState), strStateBefore)
+			saStates.Push(oState)
+	}
+
+	; tasks deleted in Google Tasks: remove them only if they have no items, else keep them without link; repeat for parent tasks becoming empty
+	Loop
+	{
+		blnRemoved := false
+		for intIndex, oItem in saDeleted
+			if IsObject(oItem) and (TaskItemsCount(oItem) = 0)
+			{
+				GoogleStateExclude(oItem.AA.strTaskGoogleId, saStates)
+				oParentMenu := oItem.AA.oParentMenu
+				for intPosition, oSibling in oParentMenu.SA
+					if (&oSibling = &oItem)
+					{
+						oParentMenu.SA.RemoveAt(intPosition)
+						break
+					}
+				o_Containers.AA.Delete(oItem.AA.oSubMenu.AA.strMenuPath)
+				saDeleted[intIndex] := ""
+				intRemoved++
+				blnRemoved := true
+			}
+	} until !(blnRemoved)
+	for intIndex, oItem in saDeleted
+		if IsObject(oItem)
+		{
+			GoogleStateExclude(oItem.AA.strTaskGoogleId, saStates)
+			oItem.AA.strTaskGoogleId := "!" . oItem.AA.strTaskGoogleId
+			intKept++
+		}
+
+	; tasks removed in QAP, not followed anymore or moved to a shared menu: do not import them again
+	for strId in g_dicGoogleState
+		if !oSync.items.Exists(strId) and !(g_dicGoogleState.Item(strId).excluded)
+			GoogleStateExclude(strId, saStates)
+
+	; new tasks
+	saImports := GoogleTasksToImport(oSync)
+	for intIndex, oGoogle in saImports
+	{
+		if oSync.items.Exists("" . oGoogle.parent) ; put a subtask in the menu of its parent task
+			oParentMenu := oSync.items.Item(oGoogle.parent).AA.oSubMenu
+		else
+			oParentMenu := GoogleImportMenu()
+		oItem := GoogleImportTask(oGoogle, oParentMenu, oSync)
+		oSync.items.Item(oGoogle.id) := oItem
+
+		oValues := GoogleTaskValues(oItem)
+		oState := GoogleState(oGoogle.id) ; if it was excluded
+		oState := {id: oGoogle.id, index: (IsObject(oState) ? oState.index : ""), list: oGoogle.list, created: oItem.AA.strFavoriteDateCreated
+			, parent: (oSync.items.Exists("" . oGoogle.parent) ? oGoogle.parent : ""), category: oValues.category
+			, title: oValues.title, due: oValues.due, deadline: oValues.deadline, status: oValues.status}
+		GoogleStateSetNotes(oState, oValues)
+		oState.favoritesLines := 0 ; the list of favorites is not in the Google notes, wait for a change in the task to add it
+		GoogleStateSetGoogle(oState, oGoogle)
+		saStates.Push(oState)
+	}
+
+	if (saImports.Length() or intUpdated or intRemoved or intKept)
+		strResult .= L(o_L["DialogGoogleTasksSyncResultFrom"], g_strAppNameText, saImports.Length(), intUpdated, intRemoved, intKept) . "`r`n"
+	if (intConflicts)
+		strResult .= L(o_L["DialogGoogleTasksSyncConflicts"], intConflicts, g_strGoogleLogFile) . "`r`n"
+	return (saImports.Length() or intUpdated or intRemoved or intKept)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleStateExclude(strId, saStates)
+; remember that a Google task is not followed in QAP
+;------------------------------------------------------------
+{
+	oState := GoogleState(strId)
+	if !IsObject(oState)
+		return
+	GoogleStateDefaults(oState)
+	oState.excluded := 1
+	saStates.Push(oState)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleExcludedTasks()
+; return the synchronized values of the tasks not followed in QAP, except those still in QAP (followed again from Manage Tasks)
+;------------------------------------------------------------
+{
+	dicInQAP := ComObjCreate("Scripting.Dictionary")
+	saTasks := Object()
+	o_MainMenu.CollectTasks(saTasks)
+	for intKey, oItem in saTasks
+		dicInQAP.Item(LTrim(oItem.AA.strTaskGoogleId, "!")) := true
+
+	saExcluded := Object()
+	for strId in g_dicGoogleState
+		if (g_dicGoogleState.Item(strId).excluded = 1) and !dicInQAP.Exists(strId)
+			saExcluded.Push(g_dicGoogleState.Item(strId))
+	return saExcluded
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTakeGoogle(blnQapChanged, blnGoogleChanged, blnSame, blnGoogleNewer, ByRef intConflicts)
+; return true if the Google value must replace the QAP value; if both were changed, the most recent change wins
+;------------------------------------------------------------
+{
+	if (!blnGoogleChanged or blnSame)
+		return false
+	if !(blnQapChanged)
+		return true
+	intConflicts++
+	return blnGoogleNewer
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleMergeTask(oItem, oState, oGoogle, oSync, ByRef intConflicts)
+; apply to a QAP task the values changed in Google Tasks since the last synchronization; return true if the QAP task is changed
+; oState has the values in QAP (title, due...) and in Google Tasks (gTitle, gDue...) at the last synchronization, they can be different (example: characters refused in menus)
+; if a value changed only in QAP or if the QAP change wins, oState keeps the previous QAP value and the new one will be sent to Google Tasks
+;------------------------------------------------------------
+{
+	oQap := GoogleTaskValues(oItem)
+	blnNewer := (oGoogle.updated >= oItem.AA.strFavoriteDateModified) ; both in UTC
+	blnChanged := false
+	strTask := oQap.title
+
+	; title
+	blnSame := GoogleIsSame(oQap.title, oGoogle.title)
+	blnQapChanged := !GoogleIsSame(oQap.title, oState.title)
+	blnGoogleChanged := (StrLen(oGoogle.title) and !GoogleIsSame(oGoogle.title, oState.gTitle))
+	blnConflict := (blnQapChanged and blnGoogleChanged and !blnSame)
+	if GoogleTakeGoogle(blnQapChanged, blnGoogleChanged, blnSame, blnNewer, intConflicts)
+	{
+		GoogleRenameTask(oItem, oGoogle.title)
+		oState.title := GoogleTaskValues(oItem).title
+		blnChanged := true
+	}
+	else if (blnSame)
+		oState.title := oQap.title
+	if (blnConflict)
+		GoogleLog(strTask, "Title", blnNewer, oQap.title, oGoogle.title)
+	if (blnGoogleChanged)
+		oState.gTitle := oGoogle.title
+
+	; start and due dates
+	blnSame := (GoogleIsSame(oQap.due, oGoogle.due) and GoogleIsSame(oQap.deadline, oGoogle.deadline))
+	blnQapChanged := !(GoogleIsSame(oQap.due, oState.due) and GoogleIsSame(oQap.deadline, oState.deadline))
+	blnGoogleChanged := !(GoogleIsSame(oGoogle.due, oState.gDue) and GoogleIsSame(oGoogle.deadline, oState.gDeadline))
+	if (blnQapChanged and blnGoogleChanged and !blnSame)
+		GoogleLog(strTask, "Dates", blnNewer, oQap.due . " " . oQap.deadline, oGoogle.due . " " . oGoogle.deadline)
+	if GoogleTakeGoogle(blnQapChanged, blnGoogleChanged, blnSame, blnNewer, intConflicts)
+	{
+		if (StrLen(oGoogle.due) and StrLen(oGoogle.deadline))
+			strStart := oGoogle.due
+		else if (StrLen(oState.gDue) and StrLen(oState.gDeadline)) ; one of the two dates was removed
+			strStart := ""
+		else
+			strStart := SubStr(oItem.AA.strTaskStartDate, 1, 8) ; start date only in QAP
+		oItem.AA.strTaskStartDate := GoogleDateKeepTime(strStart, oItem.AA.strTaskStartDate)
+		oItem.AA.strTaskDueDate := GoogleDateKeepTime((StrLen(oGoogle.deadline) ? oGoogle.deadline : oGoogle.due), oItem.AA.strTaskDueDate)
+		strDueEnd := oItem.AA.strTaskDueDate
+		if (SubStr(strDueEnd, 9, 6) = "000000") ; end of the due day
+			strDueEnd := SubStr(strDueEnd, 1, 8) . "235959"
+		if (StrLen(strDueEnd) and StrLen(oItem.AA.strTaskStartDate) and strDueEnd < oItem.AA.strTaskStartDate) ; refused in QAP
+			oItem.AA.strTaskStartDate := ""
+		blnChanged := true
+		oState.due := GoogleTaskValues(oItem).due
+		oState.deadline := GoogleTaskValues(oItem).deadline
+	}
+	else if (blnSame)
+	{
+		oState.due := oQap.due
+		oState.deadline := oQap.deadline
+	}
+	if (blnGoogleChanged)
+	{
+		oState.gDue := oGoogle.due
+		oState.gDeadline := oGoogle.deadline
+	}
+
+	; status
+	blnSame := (StrSplit(oQap.status, "|")[1] = oGoogle.status) ; without the end date
+	blnQapChanged := !GoogleIsSame(oQap.status, oState.status)
+	blnGoogleChanged := (oGoogle.status <> oState.gStatus)
+	if (blnQapChanged and blnGoogleChanged and !blnSame)
+		GoogleLog(strTask, "Status", blnNewer, oQap.status, oGoogle.status)
+	if GoogleTakeGoogle(blnQapChanged, blnGoogleChanged, blnSame, blnNewer, intConflicts)
+	{
+		if (oGoogle.status = "completed")
+		{
+			oItem.AA.strTaskStatus := "Done"
+			oItem.AA.strTaskEndDate := GetTaskEndDate("Done", oGoogle.completed)
+		}
+		else
+		{
+			oItem.AA.strTaskStatus := "" ; automatic
+			oItem.AA.strTaskEndDate := ""
+		}
+		blnChanged := true
+		oState.status := GoogleTaskValues(oItem).status
+	}
+	else if (blnSame and blnGoogleChanged)
+		oState.status := oQap.status
+	if (blnGoogleChanged)
+		oState.gStatus := oGoogle.status
+	oItem.AA.strTaskStatus := UpdateTaskStatus(oItem.AA.strTaskStatus, oItem.AA.strTaskStartDate, oItem.AA.strTaskDueDate)
+
+	; notes, without the list of favorites
+	strNotes := GoogleNotesUser(oGoogle.notes, oState, blnReliable)
+	strNotesHash := GoogleSha256Base64Url(strNotes)
+	strQapHash := GoogleSha256Base64Url(oQap.notes)
+	blnSame := GoogleIsSame(strNotesHash, strQapHash)
+	blnQapChanged := !GoogleIsSame(strQapHash, oState.notesHash)
+	blnGoogleChanged := !GoogleIsSame(strNotesHash, oState.gNotesHash)
+	if !(blnReliable)
+	{
+		if (blnGoogleChanged)
+			GoogleLog(strTask, "Notes (separator removed)", false, oQap.notes, strNotes)
+	}
+	else
+	{
+		if (blnQapChanged and blnGoogleChanged and !blnSame)
+			GoogleLog(strTask, "Notes", blnNewer, oQap.notes, strNotes)
+		if GoogleTakeGoogle(blnQapChanged, blnGoogleChanged, blnSame, blnNewer, intConflicts)
+		{
+			oItem.AA.strFavoriteNotes := strNotes
+			oState.notesHash := GoogleSha256Base64Url(GoogleTaskValues(oItem).notes)
+			blnChanged := true
+		}
+		else if (blnSame)
+			oState.notesHash := strQapHash
+	}
+	if (blnGoogleChanged)
+		oState.gNotesHash := strNotesHash
+
+	; category: task moved to another list, or list renamed, in Google Tasks
+	strCategory := GoogleCategory(oSync.lists.Item(oGoogle.list))
+	blnSame := ("k" . oQap.category = "k" . strCategory)
+	blnQapChanged := (oState.HasKey("category") and !GoogleIsSame(oQap.category, oState.category))
+	blnGoogleChanged := !GoogleIsSame(oGoogle.list, oState.list)
+		or (StrLen(oState.gCategory) and !GoogleIsSame(strCategory, oState.gCategory) and "k" . oQap.category = "k" . oState.gCategory) ; list renamed in Google Tasks
+	if (blnQapChanged and blnGoogleChanged and !blnSame)
+		GoogleLog(strTask, "Category", blnNewer, oQap.category, strCategory)
+	if GoogleTakeGoogle(blnQapChanged, blnGoogleChanged, blnSame, blnNewer, intConflicts)
+	{
+		oItem.AA.strTaskCategory := strCategory
+		oState.category := strCategory
+		blnChanged := true
+	}
+	oState.list := oGoogle.list
+	oState.gParent := oGoogle.parent ; the place of the task in QAP menus is not changed
+
+	if StrLen(oGoogle.url)
+		oState.url := oGoogle.url
+	if (blnChanged)
+		oItem.AA.strFavoriteDateModified := oGoogle.updated
+	return blnChanged
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleDateKeepTime(strDate, strCurrent)
+; return the date YYYYMMDD with the time of the current date-time in QAP, because Google Tasks has no time
+;------------------------------------------------------------
+{
+	if !StrLen(strDate)
+		return ""
+	return strDate . (StrLen(strCurrent) ? SubStr(strCurrent, 9, 6) : "000000")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleLog(strTask, strField, blnGoogleWins, strQap, strGoogle)
+; keep the value replaced when a task was changed on both sides
+;------------------------------------------------------------
+{
+	FormatTime, strNow, , yyyy-MM-dd HH:mm:ss
+	FileAppend, % strNow . " - Task: " . strTask . " - " . strField . "`r`n"
+		. "Kept (" . (blnGoogleWins ? "Google Tasks" : "QAP") . "): " . (blnGoogleWins ? strGoogle : strQap) . "`r`n"
+		. "Replaced (" . (blnGoogleWins ? "QAP" : "Google Tasks") . "): " . (blnGoogleWins ? strQap : strGoogle) . "`r`n`r`n", *%g_strGoogleLogFile%, UTF-8
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleCategory(strListTitle)
+; return a Google list title as a QAP category, without the separators refused in categories
+;------------------------------------------------------------
+{
+	return Trim(StrReplace(StrReplace(strListTitle, "|", ","), ";", ","), " `t`r`n")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTaskName(strTitle)
+; return a Google title as the name of a QAP menu: without refused characters, limited because menus paths have a maximum length, and with "&" displayed as is
+;------------------------------------------------------------
+{
+	strName := Trim(RegExReplace(strTitle, "\s+", " "))
+	strName := StrReplace(StrReplace(StrReplace(strName, g_strMenuPathSeparator, "›"), g_strGroupIndicatorPrefix, "‹"), "|", "¦")
+	if (StrLen(strName) > 80)
+	{
+		strName := SubStr(strName, 1, 77)
+		if (Asc(SubStr(strName, 0)) >= 0xD800 and Asc(SubStr(strName, 0)) <= 0xDBFF) ; first half of an emoji
+			strName := SubStr(strName, 1, 76)
+		strName := RTrim(strName) . "..."
+	}
+	return StrReplace(strName, "&", "&&")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleUniqueName(strName, oMenu, oItem := "")
+; return the name with a suffix if it is already used by another item in the menu
+;------------------------------------------------------------
+{
+	Loop
+	{
+		blnUnique := true
+		for intKey, oOther in oMenu.SA
+			if (&oOther <> &oItem) and !oOther.IsSeparator() and (oOther.AA.strFavoriteName . "" = strName . "")
+			{
+				blnUnique := false
+				break
+			}
+		if (blnUnique)
+			return strName
+		strName := AddUniqueSuffix(strName)
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleRenameTask(oItem, strTitle)
+; rename a task and update the path of its menu and submenus
+;------------------------------------------------------------
+{
+	strName := GoogleUniqueName(GoogleTaskName(strTitle), oItem.AA.oParentMenu, oItem)
+	if GoogleIsSame(strName, oItem.AA.strFavoriteName)
+		return
+	oItem.AA.strFavoriteName := strName
+	oItem.UpdateMenusPathAndLocation(oItem.AA.oParentMenu.AA.strMenuPath, false)
+	GoogleRestoreParentMenus(oItem.AA.oSubMenu)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleRestoreParentMenus(oMenu)
+; UpdateMenusPathAndLocation links the items to the item of their menu, link them to the menu itself because it is used before favorites are reloaded
+;------------------------------------------------------------
+{
+	for intKey, oItem in oMenu.SA
+	{
+		oItem.AA.oParentMenu := oMenu
+		if oItem.IsContainer()
+			GoogleRestoreParentMenus(oItem.AA.oSubMenu) ; RECURSIVE
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleImportMenu()
+; return the "Google Tasks" submenu of the Main menu, create it if it does not exist; imported tasks can then be moved to other menus
+;------------------------------------------------------------
+{
+	strName := "Google Tasks"
+	for intKey, oItem in o_MainMenu.SA
+		if (oItem.AA.strFavoriteType = "Menu" and oItem.AA.strFavoriteName = strName)
+			return oItem.AA.oSubMenu
+	return GoogleAddMenu(["Menu", GoogleUniqueName(strName, o_MainMenu)], o_MainMenu).AA.oSubMenu
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleAddMenu(saFavorite, oParentMenu)
+; add a menu or a task at the end of a menu; saFavorite as in Container.Item; return the new item
+;------------------------------------------------------------
+{
+	oSubMenu := new Container(saFavorite[1], saFavorite[2], , oParentMenu, , , true, true)
+	saFavorite[3] := StrReplace(oSubMenu.AA.strMenuPath, o_L["MainMenuName"] . " ", , , 1) ; as in UpdateMenusPathAndLocation
+	oItem := new Container.Item(saFavorite, oParentMenu)
+	oItem.AA.oSubMenu := oSubMenu
+	oParentMenu.SA.Push(oItem)
+	return oItem
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleImportTask(oGoogle, oParentMenu, oSync)
+; add a Google task to a menu, with its links (example: the original email in Gmail) as favorites; return the new item
+;------------------------------------------------------------
+{
+	blnBothDates := (StrLen(oGoogle.due) and StrLen(oGoogle.deadline))
+	strDue := (StrLen(oGoogle.deadline) ? oGoogle.deadline : oGoogle.due)
+
+	saFavorite := Object()
+	saFavorite[1] := "Task"
+	saFavorite[2] := GoogleUniqueName(GoogleTaskName(oGoogle.title), oParentMenu)
+	saFavorite[25] := oGoogle.updated
+	saFavorite[39] := GoogleDateKeepTime(blnBothDates ? oGoogle.due : "", "") . ";" . GoogleDateKeepTime(strDue, "") . ";;"
+		. GoogleCategory(oSync.lists.Item(oGoogle.list)) . ";;0;0;0;" . oGoogle.id
+	saFavorite[40] := EncodeSnippet(GoogleNotesUser(oGoogle.notes, "", blnReliable))
+	oItem := GoogleAddMenu(saFavorite, oParentMenu)
+
+	oMenu := oItem.AA.oSubMenu
+	for intIndex, oLink in oGoogle.links
+		if RegExMatch(oLink.link, "i)^https?://")
+		{
+			strName := GoogleTaskName(StrLen(oLink.description) ? oLink.description : (StrLen(oLink.type) ? oLink.type : oLink.link))
+			oMenu.SA.Push(new Container.Item(["URL", GoogleUniqueName(strName, oMenu), oLink.link], oMenu))
+		}
+	return oItem
 }
 ;------------------------------------------------------------
 
@@ -22156,6 +23178,11 @@ GoogleSyncPlan(ByRef intNew, ByRef strNewNames, ByRef strNotSent := "")
 		if oItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu)
 		{
 			intShared++
+			continue
+		}
+		if (SubStr(oItem.AA.strTaskGoogleId, 1, 1) = "!") ; task that the user does not want to synchronize
+		{
+			intSkipped++
 			continue
 		}
 
@@ -22251,7 +23278,8 @@ GoogleTaskValues(oItem)
 ;------------------------------------------------------------
 {
 	oValues := Object()
-	oValues.title := SubStr(oItem.AA.strFavoriteName, 1, 1024)
+	oValues.title := StrReplace(StrReplace(oItem.AA.strFavoriteName, "&&", Chr(1)), "& ", Chr(1) . " ") ; in menus "&&" displays "&" and a single "&" underlines the next letter
+	oValues.title := SubStr(StrReplace(StrReplace(oValues.title, "&"), Chr(1), "&"), 1, 1024)
 	oValues.category := oItem.AA.strTaskCategory
 
 	blnBothDates := (StrLen(oItem.AA.strTaskStartDate) and StrLen(oItem.AA.strTaskDueDate))
@@ -22364,10 +23392,10 @@ GoogleNotesUser(strGoogleNotes, oState, ByRef blnReliable)
 
 
 ;------------------------------------------------------------
-GoogleSyncRun(saPlan, strWindowId)
+GoogleSyncRun(saPlan, strWindowId, oSync)
 ; send the new and changed tasks to Google Tasks, set the identifiers of the new tasks in saPlan
 ; only the values changed in QAP since the last synchronization are sent, to keep the changes made in Google Tasks
-; return the message to display
+; oSync: lists read by GoogleRead; return the message to display
 ;------------------------------------------------------------
 {
 	intAdded := 0
@@ -22376,22 +23404,13 @@ GoogleSyncRun(saPlan, strWindowId)
 	strErrors := ""
 	blnStopped := false
 
-	; lists by title (not case sensitive), to send the tasks in the list with the name of their category
-	oDefaultList := GoogleApi("GET", "users/@me/lists/@default")
-	if !IsObject(oDefaultList)
-		return oDefaultList
+	; lists by category (not case sensitive), to send the tasks in the list with the name of their category
+	; keys have a prefix because AHK does not find a numeric category (example: "2027") saved as text, or the reverse
 	aaLists := Object()
-	strPageToken := ""
-	Loop
-	{
-		oResponse := GoogleApi("GET", "users/@me/lists?maxResults=100" . (StrLen(strPageToken) ? "&pageToken=" . UriEncode(strPageToken) : ""))
-		if !IsObject(oResponse)
-			return oResponse
-		for intIndex, oList in oResponse.items
-			if !aaLists.HasKey("" . oList.title) ; keep the first if two lists have the same name
-				aaLists["" . oList.title] := oList.id
-		strPageToken := oResponse.nextPageToken
-	} until !StrLen(strPageToken)
+	for strId in oSync.lists
+		if !aaLists.HasKey("k" . GoogleCategory(oSync.lists.Item(strId))) ; keep the first if two lists have the same name
+			aaLists["k" . GoogleCategory(oSync.lists.Item(strId))] := strId
+	strNewLists := ""
 
 	dicPrevious := ComObjCreate("Scripting.Dictionary") ; last task added by list and parent, to keep the menus order
 	for intIndex, oPlan in saPlan
@@ -22401,25 +23420,62 @@ GoogleSyncRun(saPlan, strWindowId)
 		GoogleTasksShowStatus(strWindowId, L(o_L["DialogGoogleTasksSyncProgress"], intIndex, saPlan.Length()))
 
 		oState := GoogleState(oPlan.id)
+		if IsObject(oState)
+			GoogleStateDefaults(oState)
 		strParentId := (oPlan.parentIndex ? saPlan[oPlan.parentIndex].id : "")
 		if (oPlan.parentIndex and !StrLen(strParentId)) ; the parent could not be added, its error is already in the list
 			continue
 
-		if StrLen(strParentId)
+		if IsObject(oState) and GoogleIsSame(strParentId, oState.parent) and !GoogleIsSame(oState.gParent, oState.parent)
+			strListId := oState.list ; subtask moved by the user in Google Tasks: leave it there
+		else if StrLen(strParentId)
 			strListId := GoogleState(strParentId).list
-		else if StrLen(oPlan.category) and aaLists.HasKey("" . oPlan.category)
-			strListId := aaLists["" . oPlan.category]
+		else if IsObject(oState) and ("k" . GoogleCategory(oSync.lists.Item(oState.list)) = "k" . oPlan.category)
+			strListId := oState.list
+		else if StrLen(oPlan.category) and aaLists.HasKey("k" . oPlan.category)
+			strListId := aaLists["k" . oPlan.category]
 		else
-			strListId := (IsObject(oState) ? oState.list : oDefaultList.id)
+			strListId := (IsObject(oState) ? oState.list : oSync.defaultList)
 
-		if IsObject(oState)
+		; create the list if there is none with the name of the category
+		strError := ""
+		if (!StrLen(strParentId) and StrLen(oPlan.category) and oPlan.status = "needsAction" and !aaLists.HasKey("k" . oPlan.category)
+			and !(IsObject(oState) and !GoogleIsSame(oState.gParent, oState.parent))) ; except for a subtask moved by the user in Google Tasks
+		{
+			strError := GoogleListAdd(oPlan.category, oSync, strListId)
+			if !StrLen(strError)
+			{
+				aaLists["k" . oPlan.category] := strListId
+				strNewLists .= (StrLen(strNewLists) ? ", " : "") . oPlan.category
+			}
+		}
+
+		if StrLen(strError)
+			blnUpdated := false ; the list could not be created: retry at the next synchronization
+		else if IsObject(oState)
+		{
 			strError := GoogleSyncUpdate(oPlan, oState, strListId, strParentId, blnUpdated)
+			if !StrLen(strError) and !GoogleIsSame(oPlan.category, oState.category)
+			{
+				oState.category := oPlan.category
+				GoogleStateSave(oState)
+			}
+		}
 		else
 		{
 			strPreviousKey := strListId . "|" . strParentId
 			strError := GoogleSyncAdd(oPlan, strListId, strParentId, (dicPrevious.Exists(strPreviousKey) ? dicPrevious.Item(strPreviousKey) : ""))
 			if !StrLen(strError)
 				dicPrevious.Item(strPreviousKey) := oPlan.id
+		}
+
+		; remember the name of the list, to detect if it is renamed in Google Tasks
+		oSavedState := (StrLen(strError) ? "" : GoogleState(oPlan.id))
+		strListCategory := GoogleCategory(oSync.lists.Item(strListId))
+		if IsObject(oSavedState) and !GoogleIsSame(oSavedState.gCategory, strListCategory)
+		{
+			oSavedState.gCategory := strListCategory
+			GoogleStateSave(oSavedState)
 		}
 
 		if StrLen(strError)
@@ -22442,7 +23498,23 @@ GoogleSyncRun(saPlan, strWindowId)
 	}
 
 	return (blnStopped ? o_L["DialogGoogleTasksSyncStopped"] . " " : "") . L(o_L["DialogGoogleTasksSyncResult"], intAdded, intUpdated, intUnchanged)
+		. (StrLen(strNewLists) ? "`r`n" . L(o_L["DialogGoogleTasksSyncNewLists"], strNewLists) : "")
 		. (StrLen(strErrors) ? "`r`n`r`n" . o_L["DialogGoogleTasksSyncErrors"] . "`r`n" . strErrors : "")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleListAdd(strTitle, oSync, ByRef strListId)
+; create a list in Google Tasks and set its identifier in strListId; return an empty string if OK, else an error message
+;------------------------------------------------------------
+{
+	oList := GoogleApi("POST", "users/@me/lists", "{""title"":" . GoogleJsonString(strTitle) . "}")
+	if !IsObject(oList)
+		return oList
+	strListId := oList.id
+	oSync.lists.Item(strListId) := "" . oList.title
+	return ""
 }
 ;------------------------------------------------------------
 
@@ -22477,7 +23549,9 @@ GoogleSyncAdd(oPlan, strListId, strParentId, strPreviousId)
 	oState.due := oPlan.due
 	oState.deadline := oPlan.deadline
 	oState.status := oPlan.status
+	oState.category := oPlan.category
 	GoogleStateSetNotes(oState, oPlan)
+	GoogleStateSetGoogle(oState, GoogleTaskFromJson(oTask, strListId))
 	GoogleStateSave(oState) ; now, to remember the task even if the next ones fail
 	return ""
 }
@@ -22501,6 +23575,7 @@ GoogleSyncUpdate(oPlan, oState, strListId, strParentId, ByRef blnUpdated)
 			return oTask
 		oState.list := strListId
 		oState.parent := strParentId
+		oState.gParent := strParentId
 		if StrLen(oTask.webViewLink)
 			oState.url := oTask.webViewLink
 		GoogleStateSave(oState)
@@ -22554,6 +23629,20 @@ GoogleSyncUpdate(oPlan, oState, strListId, strParentId, ByRef blnUpdated)
 	oTask := GoogleApi("PATCH", strTaskPath, "{" . SubStr(strBody, 2) . "}")
 	if !IsObject(oTask)
 		return oTask
+
+	; values in Google Tasks: only those sent, the other ones could be changed in Google Tasks since they were read
+	oGoogle := GoogleTaskFromJson(oTask, oState.list)
+	if !GoogleIsSame(oPlan.title, oState.title)
+		oState.gTitle := oGoogle.title
+	if !GoogleIsSame(oPlan.due, oState.due)
+		oState.gDue := oGoogle.due
+	if !GoogleIsSame(oPlan.deadline, oState.deadline)
+		oState.gDeadline := oGoogle.deadline
+	if !GoogleIsSame(oPlan.status, oState.status)
+		oState.gStatus := oGoogle.status
+	if (blnNotesChanged and !oPlan.notesTooLong)
+		oState.gNotesHash := GoogleSha256Base64Url(GoogleNotesUser(oGoogle.notes, "", blnReliable))
+
 	oState.title := oPlan.title
 	oState.due := oPlan.due
 	oState.deadline := oPlan.deadline
@@ -22638,6 +23727,28 @@ GoogleJsonDeadline(strDate)
 
 
 ;------------------------------------------------------------
+GoogleDateTimeLocal(strUtc)
+; convert a UTC date-time in the format 2026-12-31T23:59:59.000Z to local YYYYMMDDHH24MISS, considering daylight saving time at this date
+;------------------------------------------------------------
+{
+	strUtc := SubStr(RegExReplace(strUtc, "[^0-9]"), 1, 14)
+	VarSetCapacity(varUtc, 16, 0) ; SYSTEMTIME
+	VarSetCapacity(varLocal, 16, 0)
+	NumPut(SubStr(strUtc, 1, 4), varUtc, 0, "UShort")
+	NumPut(SubStr(strUtc, 5, 2), varUtc, 2, "UShort")
+	NumPut(SubStr(strUtc, 7, 2), varUtc, 6, "UShort")
+	NumPut(SubStr(strUtc, 9, 2), varUtc, 8, "UShort")
+	NumPut(SubStr(strUtc, 11, 2), varUtc, 10, "UShort")
+	NumPut(SubStr(strUtc, 13, 2), varUtc, 12, "UShort")
+	if !DllCall("SystemTimeToTzSpecificLocalTime", "Ptr", 0, "Ptr", &varUtc, "Ptr", &varLocal)
+		return ""
+	return Format("{:04}{:02}{:02}{:02}{:02}{:02}", NumGet(varLocal, 0, "UShort"), NumGet(varLocal, 2, "UShort"), NumGet(varLocal, 6, "UShort")
+		, NumGet(varLocal, 8, "UShort"), NumGet(varLocal, 10, "UShort"), NumGet(varLocal, 12, "UShort"))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 GoogleDateTimeUtc(strLocal)
 ; convert a local date-time YYYYMMDDHH24MISS to UTC in the format 2026-12-31T23:59:59.000Z, considering daylight saving time at this date
 ;------------------------------------------------------------
@@ -22676,6 +23787,8 @@ GoogleTasksShowStatus(strWindowId, strBusy := "", strError := "", strLists := ""
 			. o_L[blnConnected ? "DialogGoogleTasksStatusConnected" : "DialogGoogleTasksStatusNotConnected"]
 		if StrLen(strLists)
 			strStatus .= "`r`n`r`n" . o_L["DialogGoogleTasksStatusLists"] . "`r`n" . strLists
+		else if StrLen(g_strGoogleSyncLastResult)
+			strStatus .= "`r`n`r`n" . g_strGoogleSyncLastResult
 	}
 	GuiControl, 2:, f_strGoogleTasksStatus, %strStatus%
 	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_btnGoogleTasksSync
@@ -23487,6 +24600,8 @@ if (A_ThisLabel = "GuiSaveAndStayFavorites") ; update object of menu in gui
 Gosub, BuildMainMenuWithStatus ; only here we load hotkeys, when user save favorites
 
 g_blnMenuReady := true
+
+Gosub, GoogleTasksSyncSchedule ; send the changes to Google Tasks, if the automatic synchronization is enabled
 
 if (A_ThisLabel = "GuiSaveAndStayFavorites")
 	Gosub, GuiShowFromGuiSettings
