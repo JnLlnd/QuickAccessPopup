@@ -36489,7 +36489,7 @@ class Container
 					Try Menu, % aaThisFavorite.oSubMenu.AA.strMenuPath, Color, %g_strMenuBackgroundColor% ; Try because this can fail if submenu is empty
 				
 				strMenuItemAction := ":" . aaThisFavorite.oSubMenu.AA.strMenuPath
-				intMenuItemStatus := (aaThisFavorite.oSubMenu.ContainerCount() > 0
+				intMenuItemStatus := ((aaThisFavorite.oSubMenu.ContainerCount() > 0 or aaThisFavorite.strFavoriteType = "Task") ; menu of an empty task has its own commands
 					and (aaThisFavorite.oSubMenu.AA.strMenuType <> "External" or aaThisFavorite.oSubMenu.AA.blnMenuExternalLoaded)) ; 0 disabled, 1 enabled, 2 default
 				if (aaThisFavorite.strFavoriteType = "Task")
 					strMenuItemIcon := GetTaskStatusIcon(aaThisFavorite.strTaskStatus)
@@ -36884,11 +36884,17 @@ class Container
 	AddCustomizeThisMenu(blnMenuEndsWithSeparator := false)
 	;-------------------------------------------------------------
 	{
-		if !(blnMenuEndsWithSeparator)
+		blnEmptyTask := (this.AA.strMenuType = "Task" and !this.ContainerCount())
+		if !(blnMenuEndsWithSeparator or (blnEmptyTask and !this.SA.Length())) ; no separator at the top of an empty task
 			Menu, % this.AA.strMenuPath, Add
 		if (this.AA.strMenuType = "Task")
 		{
-			if (o_Settings.Menu.blnAddCustomizeThisMenu.IniValue) ; same option as for menus, groups and tasks
+			if (blnEmptyTask) ; always, to show what to do with an empty task
+			{
+				this.AddMenuIcon(o_L["MenuTaskMenuAddItems"], "CustomizeThisMenuFromGeneratedItem", "iconEditFavorite")
+				Menu, % this.AA.strMenuPath, Add
+			}
+			else if (o_Settings.Menu.blnAddCustomizeThisMenu.IniValue) ; same option as for menus, groups and tasks
 			{
 				this.AddMenuIcon(o_L["MenuTaskMenuEditTaskItems"], "CustomizeThisMenuFromGeneratedItem", "iconEditFavorite")
 				Menu, % this.AA.strMenuPath, Add
@@ -37038,8 +37044,7 @@ class Container
 
 			; make sure the task submenu exists before attaching it, it is rebuilt (DeleteAll) when the task is reached in the menus tree
 			Menu, % aaTask.oSubMenu.AA.strMenuPath, Add
-			this.AddMenuIcon(strMenuItemLabel, ":" . aaTask.oSubMenu.AA.strMenuPath, GetTaskStatusIcon(aaTask.strTaskStatus)
-				, (aaTask.oSubMenu.ContainerCount() > 0)) ; disabled if task is empty
+			this.AddMenuIcon(strMenuItemLabel, ":" . aaTask.oSubMenu.AA.strMenuPath, GetTaskStatusIcon(aaTask.strTaskStatus)) ; enabled even if task is empty
 			g_intPinnedTasksHeaderItems++
 		}
 

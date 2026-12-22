@@ -877,6 +877,7 @@ this["MenuSwitchSettingsDescription"] := "Select another QAP settings file and r
 this["MenuSystem32"] := "System32"
 this["MenuSystemCertificates"] := "System Certificates"
 this["MenuTaskManager"] := "Task Manager"
+this["MenuTaskMenuAddItems"] := "Add items to this task"
 this["MenuTaskMenuEditTaskItems"] := "Customize the items in this task"
 this["MenuTaskMenuEditThisTask"] := "Edit this task"
 this["MenuTaskMenuMarkAsDone"] := "✓ Mark as done"
