@@ -31,17 +31,17 @@ limitations under the License.
 HISTORY
 =======
 
-Version: 12.5.1 (2026-12-##)
+Version: 12.5.1 (2026-12-22)
+ 
+Tasks
+- tasks without items are not greyed out in menus anymore, allowing to use the task menu commands (mark as done, edit, pin, etc.)
+- new command "Add items to this task" in the menu of tasks without items
  
 Saving favorites
 - favorites are now saved to the settings file in one operation: the new content is written to a temporary file and checked before replacing the settings file; this prevents missing favorites when the settings file is in use by another program while saving (for example, a synchronization application)
 - if the settings file is in use, QAP retries for a few seconds; if it still cannot save, QAP shows a message, the settings file is left unchanged and your changes are kept until you quit, to let you save again
 - same improvements for shared menus settings files
 - when loading favorites, QAP also retries if the settings file is in use
- 
-Tasks
-- tasks without items are not greyed out in menus anymore, allowing to use the task menu commands (mark as done, edit, pin, etc.)
-- new command "Add items to this task" in the menu of tasks without items
  
 Bug fixes and language update
 - fix a bug freezing QAP when a task or a menu has a pipe character ("|") in its name
