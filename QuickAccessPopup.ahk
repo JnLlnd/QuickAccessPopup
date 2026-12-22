@@ -31,6 +31,22 @@ limitations under the License.
 HISTORY
 =======
 
+Version: 12.5.1 (2026-12-##)
+ 
+Saving favorites
+- favorites are now saved to the settings file in one operation: the new content is written to a temporary file and checked before replacing the settings file; this prevents missing favorites when the settings file is in use by another program while saving (for example, a synchronization application)
+- if the settings file is in use, QAP retries for a few seconds; if it still cannot save, QAP shows a message, the settings file is left unchanged and your changes are kept until you quit, to let you save again
+- same improvements for shared menus settings files
+- when loading favorites, QAP also retries if the settings file is in use
+ 
+Tasks
+- tasks without items are not greyed out in menus anymore, allowing to use the task menu commands (mark as done, edit, pin, etc.)
+- new command "Add items to this task" in the menu of tasks without items
+ 
+Bug fixes and language update
+- fix a bug freezing QAP when a task or a menu has a pipe character ("|") in its name
+- Polish language file update
+ 
 Version: 12.5 (2026-12-19)
  
 New favorite type "Task"
@@ -5953,7 +5969,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.5
+;@Ahk2Exe-SetVersion 12.5.1
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -6022,7 +6038,7 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.5" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentVersion := "12.5.1" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
 global g_strCurrentBranch := "prod" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
