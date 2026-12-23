@@ -6155,6 +6155,8 @@ global g_intGoogleNotesMax := 8192 ; maximum length of notes in Google Tasks
 global g_strGoogleLogFile := A_WorkingDir . "\GoogleTasks-conflicts.txt" ; values replaced when a task was changed in QAP and in Google Tasks
 global g_blnGoogleSyncSaving := false ; true while the synchronization is saving favorites
 global g_blnGoogleSyncInProgress := false
+global g_saGoogleListRows := Object() ; rows of the lists in the Google Tasks dialog box: {id} for a Google list or {category} for a new list to create
+global g_blnGoogleListsLoading := false ; true while these rows are being loaded
 global g_blnGoogleSyncWarned := false ; warning already displayed by an automatic synchronization
 global g_strGoogleSyncLastResult := "" ; displayed in the Google Tasks dialog box
 global g_strGuiMenuSeparator := "----------------" ;  single-line displayed as line separators, allowed in item names
@@ -21155,8 +21157,8 @@ Gui, 2:Add, Button, x10 yp vf_btnTasksManageFollow gTasksManageFollow Disabled
 Gui, 2:Add, Button, x10 yp vf_btnTasksManageRemove gTasksManageRemove Disabled, % o_L["DialogTasksManageButtonRemove"]
 Gui, 2:Add, Button, % "x10 yp vf_btnTasksManageSync gTasksManageSync " . (StrLen(g_strGoogleClientId) ? "" : "Hidden Disabled"), % o_L["DialogGoogleTasks"]
 Gui, 2:Add, Button, x10 yp vf_btnTasksManageClose gGuiTasksManageClose, % o_L["GuiClose"]
-TasksManageButtonsSize(g_strManageTasksButtonsRow1, 140, 30, 12, intWidth)
-TasksManageButtonsSize(g_strManageTasksButtonsRow2, 0, 10, 2, intWidth)
+GuiButtonsRowSize(g_strManageTasksButtonsRow1, 140, 30, 12, intWidth)
+GuiButtonsRowSize(g_strManageTasksButtonsRow2, 0, 10, 2, intWidth)
 GuiControl, 2:, f_btnTasksManagePin, % o_L["DialogTasksManageButtonPin"]
 GuiControl, 2:, f_btnTasksManageFollow, % o_L["DialogTasksManageButtonUnfollow"]
 
@@ -21166,6 +21168,7 @@ GuiControlGet, intTasksManageListPos, 2:Pos, f_lvTasksManageList
 TasksManageButtonsPlace(intTasksManageListPosY + intTasksManageListPosH + 15, intWidth + 20)
 
 g_blnManageTasksOpen := true ; before showing the window (used in 2GuiSize)
+Gui, 2:Show, AutoSize Hide ; set the window size, required to center it on the Customize window (done by GuiCenterButtons in other dialog boxes)
 Gosub, ShowGui2AndDisableGui1
 Gui, 2:+MinSize ; current size is the minimum size
 GuiControl, 2:Focus, f_lvTasksManageList
@@ -21780,8 +21783,8 @@ return
 
 
 ;------------------------------------------------------------
-TasksManageButtonsSize(strButtons, intMinWidth, intAddWidth, intAddHeight, intMaxWidth)
-; give the same size to the buttons of a row (at least intMinWidth), or only the same height if the row would be too wide (example: long translated labels)
+GuiButtonsRowSize(strButtons, intMinWidth, intAddWidth, intAddHeight, intMaxWidth)
+; Gui 2: give the same size to the buttons of a row (at least intMinWidth), or only the same height if the row would be too wide (example: long translated labels)
 ;------------------------------------------------------------
 {
 	intWidest := 0
@@ -21806,29 +21809,35 @@ TasksManageButtonsSize(strButtons, intMinWidth, intAddWidth, intAddHeight, intMa
 
 ;------------------------------------------------------------
 TasksManageButtonsPlace(intY, intGuiWidth)
-; center the two rows of buttons in the window, the first row at intY
+; center the two rows of buttons of Manage Tasks in the window, the first row at intY
 ;------------------------------------------------------------
 {
-	for intRow, strButtons in [g_strManageTasksButtonsRow1, g_strManageTasksButtonsRow2]
+	intY := GuiButtonsRowPlace(g_strManageTasksButtonsRow1, intY, intGuiWidth)
+	GuiButtonsRowPlace(StrLen(g_strGoogleClientId) ? g_strManageTasksButtonsRow2 : StrReplace(g_strManageTasksButtonsRow2, "f_btnTasksManageSync|"), intY, intGuiWidth) ; without the hidden button
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GuiButtonsRowPlace(strButtons, intY, intGuiWidth)
+; Gui 2: center a row of buttons in the window at intY; return the position of the next row
+;------------------------------------------------------------
+{
+	saWidths := Object()
+	intRowWidth := -10
+	Loop, Parse, strButtons, |
 	{
-		saButtons := Object()
-		intRowWidth := -10
-		Loop, Parse, strButtons, |
-		{
-			if (A_LoopField = "f_btnTasksManageSync" and !StrLen(g_strGoogleClientId)) ; hidden button
-				continue
-			GuiControlGet, intPos, 2:Pos, %A_LoopField%
-			saButtons.Push({name: A_LoopField, width: intPosW})
-			intRowWidth += intPosW + 10
-		}
-		intX := (intGuiWidth - intRowWidth) // 2
-		for intIndex, oButton in saButtons
-		{
-			GuiControl, 2:MoveDraw, % oButton.name, % "x" . intX . " y" . intY
-			intX += oButton.width + 10
-		}
-		intY += intPosH + 10
+		GuiControlGet, intPos, 2:Pos, %A_LoopField%
+		saWidths.Push(intPosW)
+		intRowWidth += intPosW + 10
 	}
+	intX := (intGuiWidth - intRowWidth) // 2
+	Loop, Parse, strButtons, |
+	{
+		GuiControl, 2:MoveDraw, %A_LoopField%, x%intX% y%intY%
+		intX += saWidths[A_Index] + 10
+	}
+	return intY + intPosH + 10
 }
 ;------------------------------------------------------------
 
@@ -22139,28 +22148,49 @@ Gui, 2:Font, w600
 Gui, 2:Add, Text, x10 y10 w560, % L(o_L["DialogGoogleTasksAbout"], g_strAppNameText)
 Gui, 2:Font
 Gui, 2:Add, Text, x10 y+10 w560, % L(o_L["DialogGoogleTasksIntro"], g_strAppNameText)
-Gui, 2:Add, CheckBox, % "x10 y+15 w560 vf_blnGoogleTasksAddFavorites gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksAddFavorites.IniValue ? "Checked" : "")
+Gui, 2:Add, Text, x10 y+15 w560, % L(o_L["DialogGoogleTasksStatusLists"], g_strAppNameText)
+Gui, 2:Add, ListView, % "x10 y+5 w560 r7 Checked NoSortHdr -Multi AltSubmit Disabled vf_lvGoogleTasksLists gGoogleTasksListsEvents "
+	. (g_blnUseColors ? "c" . g_strGuiListviewTextColor . " Background" . g_strGuiListviewBackgroundColor : "")
+	, % L(o_L["DialogGoogleTasksListHeader"], g_strAppNameText)
+LV_ModifyCol(1, 330)
+LV_ModifyCol(2, "100 Integer")
+LV_ModifyCol(3, "100 Integer")
+Gui, 2:Add, CheckBox, % "x10 y+15 w560 vf_blnGoogleTasksAuto gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksAuto.IniValue ? "Checked" : "")
+	, % o_L["DialogGoogleTasksOptionAuto"]
+Gui, 2:Add, CheckBox, % "x10 y+10 w560 vf_blnGoogleTasksAddFavorites gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksAddFavorites.IniValue ? "Checked" : "")
 	, % o_L["DialogGoogleTasksOptionFavorites"]
 Gui, 2:Add, CheckBox, % "x10 y+10 w560 vf_blnGoogleTasksShowLink gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksShowLink.IniValue ? "Checked" : "")
 	, % L(o_L["DialogGoogleTasksOptionLink"], o_L["MenuTaskMenuOpenGoogleTasks"])
-Gui, 2:Add, CheckBox, % "x10 y+10 w560 vf_blnGoogleTasksAuto gGoogleTasksOptionClicked " . (o_Settings.GoogleTasks.blnGoogleTasksAuto.IniValue ? "Checked" : "")
-	, % o_L["DialogGoogleTasksOptionAuto"]
 Gui, 2:Add, Link, x10 y+10 w560 gGuiGoogleTasksExcluded, % "<a>" . o_L["DialogGoogleTasksExcluded"] . "</a>"
-Gui, 2:Add, Edit, x10 y+15 w560 r12 ReadOnly vf_strGoogleTasksStatus
+Gui, 2:Add, Edit, x10 y+15 w560 r7 ReadOnly vf_strGoogleTasksStatus
 
+; buttons in two rows; Connect and Disconnect are at the same position, only one is visible (see GoogleTasksShowStatus)
+Gui, 2:Font, s10
 Gui, 2:Add, Button, x10 y+15 vf_btnGoogleTasksSync gGoogleTasksSync, % o_L["DialogGoogleTasksButtonSync"]
-Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksConnect gGoogleTasksConnect, % o_L["DialogGoogleTasksButtonConnect"]
-Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksCheck gGoogleTasksCheck, % o_L["DialogGoogleTasksButtonCheck"]
-Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksDisconnect gGoogleTasksDisconnect, % o_L["DialogGoogleTasksButtonDisconnect"]
-Gui, 2:Add, Button, x+20 yp vf_btnGoogleTasksClose g2GuiClose, % o_L["GuiClose"]
-GuiCenterButtons(g_strGui2Hwnd, 10, 5, 20, "f_btnGoogleTasksSync", "f_btnGoogleTasksConnect", "f_btnGoogleTasksCheck", "f_btnGoogleTasksDisconnect", "f_btnGoogleTasksClose")
-Gui, 2:Add, Text
+Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksManage gGoogleTasksManage, % o_L["DialogTasksManage"]
+Gui, 2:Font
+Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksCheck gGoogleTasksCheck, % o_L["DialogGoogleTasksButtonCheck"]
+Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksConnect gGoogleTasksConnect, % o_L["DialogGoogleTasksButtonConnect"]
+Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksDisconnect gGoogleTasksDisconnect Hidden, % o_L["DialogGoogleTasksButtonDisconnect"]
+Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksClose g2GuiClose, % o_L["GuiClose"]
+GuiButtonsRowSize("f_btnGoogleTasksSync|f_btnGoogleTasksManage", 160, 30, 12, 560)
+GuiButtonsRowSize("f_btnGoogleTasksCheck|f_btnGoogleTasksConnect|f_btnGoogleTasksDisconnect|f_btnGoogleTasksClose", 0, 20, 2, 560)
+GuiControlGet, intGoogleTasksStatusPos, 2:Pos, f_strGoogleTasksStatus
+intGoogleTasksButtonsY := GuiButtonsRowPlace("f_btnGoogleTasksSync|f_btnGoogleTasksManage", intGoogleTasksStatusPosY + intGoogleTasksStatusPosH + 15, 580)
+GuiButtonsRowPlace("f_btnGoogleTasksCheck|f_btnGoogleTasksConnect|f_btnGoogleTasksClose", intGoogleTasksButtonsY, 580)
+GuiButtonsRowPlace("f_btnGoogleTasksCheck|f_btnGoogleTasksDisconnect|f_btnGoogleTasksClose", intGoogleTasksButtonsY, 580)
 
+g_saGoogleListRows := Object()
 GoogleTasksShowStatus(g_strGui2Hwnd)
 GuiControl, 2:Focus, f_btnGoogleTasksClose
+Gui, 2:Show, AutoSize Hide ; set the window size, required to center it on the Customize window (done by GuiCenterButtons in other dialog boxes)
 Gosub, ShowGui2AndDisableGui1
 
 strGuiTitle := ""
+intGoogleTasksButtonsY := ""
+
+if StrLen(GoogleLoadRefreshToken()) and !(g_blnGoogleSyncInProgress)
+	Gosub, GoogleTasksCheck
 
 return
 ;------------------------------------------------------------
@@ -22182,12 +22212,12 @@ if (A_ThisLabel = "GoogleTasksConnect")
 	GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusWaiting"])
 	strGoogleTasksError := GoogleConnect(strGoogleTasksWindowId)
 	if !StrLen(strGoogleTasksError)
-		strGoogleTasksError := GoogleTasksGetLists(strGoogleTasksLists)
+		strGoogleTasksError := GoogleTasksListsLoad(strGoogleTasksWindowId)
 }
 else if (A_ThisLabel = "GoogleTasksCheck")
 {
 	GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusChecking"])
-	strGoogleTasksError := GoogleTasksGetLists(strGoogleTasksLists)
+	strGoogleTasksError := GoogleTasksListsLoad(strGoogleTasksWindowId)
 }
 else ; GoogleTasksDisconnect
 {
@@ -22196,14 +22226,71 @@ else ; GoogleTasksDisconnect
 	{
 		GoogleTasksShowStatus(strGoogleTasksWindowId, o_L["DialogGoogleTasksStatusChecking"])
 		GoogleDisconnect()
+		if WinExist("ahk_id " . strGoogleTasksWindowId)
+		{
+			g_saGoogleListRows := Object()
+			Gui, 2:Default
+			LV_Delete()
+		}
 	}
 }
 
-GoogleTasksShowStatus(strGoogleTasksWindowId, , strGoogleTasksError, strGoogleTasksLists)
+GoogleTasksShowStatus(strGoogleTasksWindowId, , strGoogleTasksError)
 
 strGoogleTasksWindowId := ""
 strGoogleTasksError := ""
-strGoogleTasksLists := ""
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksManage:
+; close the Google Tasks dialog box and open Manage Tasks
+;------------------------------------------------------------
+
+Gosub, 2GuiClose
+Gosub, GuiTasksManage
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleTasksListsEvents:
+; list checked or unchecked in the Google Tasks dialog box: save the selected lists immediately
+;------------------------------------------------------------
+
+strGoogleListsEvent := ErrorLevel
+if (A_GuiEvent = "I" and InStr(strGoogleListsEvent, "C") and !g_blnGoogleListsLoading)
+{
+	oGoogleLists := Object()
+	GoogleSelectionLoad(oGoogleLists) ; keep the selected lists that are not displayed
+	blnGoogleListsChanged := false ; events can also be received after loading the lists
+	for intIndex, oGoogleListRow in g_saGoogleListRows
+	{
+		blnGoogleListChecked := (LV_GetNext(intIndex - 1, "Checked") = intIndex)
+		blnGoogleListWasChecked := (oGoogleListRow.HasKey("id") ? oGoogleLists.selected.Exists(oGoogleListRow.id) : oGoogleLists.newLists.Exists("k" . oGoogleListRow.category))
+		if (!blnGoogleListChecked <> !blnGoogleListWasChecked)
+			blnGoogleListsChanged := true
+		if oGoogleListRow.HasKey("id")
+			GoogleDictionarySet(oGoogleLists.selected, oGoogleListRow.id, blnGoogleListChecked)
+		else
+			GoogleDictionarySet(oGoogleLists.newLists, "k" . oGoogleListRow.category, blnGoogleListChecked)
+	}
+	if (blnGoogleListsChanged)
+	{
+		GoogleSelectionSave(oGoogleLists)
+		GoogleTasksShowStatus(g_strGui2Hwnd)
+		Gosub, GoogleTasksSyncSchedule
+	}
+}
+strGoogleListsEvent := ""
+oGoogleLists := ""
+oGoogleListRow := ""
+blnGoogleListChecked := ""
+blnGoogleListsChanged := ""
+blnGoogleListWasChecked := ""
 
 return
 ;------------------------------------------------------------
@@ -22313,7 +22400,7 @@ if (blnGoogleSyncContinue)
 		else if (intIndex = 16)
 			strGoogleSyncImportNames .= "...`n"
 	intGoogleSyncRemoved := GoogleTasksDeletedCount(oGoogleSync)
-	GoogleSyncPlan(intGoogleSyncNew, strGoogleSyncNewNames)
+	GoogleSyncPlan(oGoogleSync, intGoogleSyncNew, strGoogleSyncNewNames)
 
 	if (saGoogleSyncImports.Length() > 10 or intGoogleSyncNew > 10 or intGoogleSyncRemoved > 10)
 		or (!StrLen(strGoogleSyncAccount) and (saGoogleSyncImports.Length() or intGoogleSyncNew or intGoogleSyncRemoved))
@@ -22363,7 +22450,7 @@ if (blnGoogleSyncContinue)
 
 	; 3) send the changes made in QAP
 
-	saGoogleSyncPlan := GoogleSyncPlan(intGoogleSyncNew, strGoogleSyncNewNames, strGoogleSyncNotSent)
+	saGoogleSyncPlan := GoogleSyncPlan(oGoogleSync, intGoogleSyncNew, strGoogleSyncNewNames, strGoogleSyncNotSent)
 	strGoogleSyncResult .= GoogleSyncRun(saGoogleSyncPlan, strGoogleSyncWindowId, oGoogleSync)
 		. (StrLen(strGoogleSyncNotSent) ? "`r`n`r`n" . strGoogleSyncNotSent : "")
 	if (!blnGoogleSyncAuto or GoogleSyncAutoAllowed()) ; else, or if not saved, identifiers will be found in the synchronized values next time (see GoogleResolveIds)
@@ -22391,11 +22478,22 @@ if (blnGoogleSyncAuto and StrLen(strGoogleSyncError) and !GoogleIsSame(strGoogle
 g_blnGoogleSyncInProgress := false
 if !(blnGoogleSyncAuto)
 {
+	if !StrLen(strGoogleSyncError)
+		GoogleTasksListsLoad(strGoogleSyncWindowId) ; new lists and number of tasks
 	Gui, 2:-Disabled
 	GoogleTasksShowStatus(strGoogleSyncWindowId)
 }
 else
-	GoogleTasksShowStatus(g_strGui2Hwnd) ; if the dialog box was opened during the synchronization
+{
+	GuiControlGet, strGoogleSyncListHwnd, 2:Hwnd, f_lvGoogleTasksLists
+	if StrLen(strGoogleSyncListHwnd) ; the dialog box was opened during the synchronization
+	{
+		GoogleTasksShowStatus(g_strGui2Hwnd, o_L["DialogGoogleTasksStatusChecking"])
+		GoogleTasksListsLoad(g_strGui2Hwnd)
+		GoogleTasksShowStatus(g_strGui2Hwnd)
+	}
+	strGoogleSyncListHwnd := ""
+}
 if GoogleSyncAutoEnabled()
 	SetTimer, GoogleTasksSyncAuto, %intGoogleSyncNextMs%
 
@@ -22624,10 +22722,10 @@ GoogleStateText(oState)
 
 ;------------------------------------------------------------
 GoogleSyncAutoEnabled()
-; return true if tasks can be synchronized automatically: option enabled, connected on this computer and first synchronization already confirmed
+; return true if tasks can be synchronized automatically: option enabled, at least one list selected, connected on this computer and first synchronization already confirmed
 ;------------------------------------------------------------
 {
-	return (StrLen(g_strGoogleClientId) and o_Settings.GoogleTasks.blnGoogleTasksAuto.IniValue
+	return (StrLen(g_strGoogleClientId) and o_Settings.GoogleTasks.blnGoogleTasksAuto.IniValue and GoogleSelectionExists()
 		and StrLen(o_Settings.ReadIniValue("Account", " ", "GoogleTasks")) and StrLen(GoogleLoadRefreshToken()))
 }
 ;------------------------------------------------------------
@@ -22647,14 +22745,141 @@ GoogleSyncAutoAllowed()
 
 
 ;------------------------------------------------------------
-GoogleRead(oSync)
-; read the lists and tasks of the user in Google Tasks; return an empty string if OK, else an error message; set in oSync:
-; - defaultList: identifier of the default list; lists: titles by identifier
-; - tasks: active tasks by identifier (see GoogleTaskFromJson), and the synchronized tasks completed or deleted in Google Tasks
+GoogleSelectionExists()
+; return true if at least one list is selected to be synchronized
+;------------------------------------------------------------
+{
+	return (StrLen(Trim(o_Settings.ReadIniValue("Lists", " ", "GoogleTasks"))) or StrLen(Trim(o_Settings.ReadIniValue("NewLists", " ", "GoogleTasks")))) ? true : false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSelectionLoad(oSync)
+; load the lists selected by the user in the Google Tasks dialog box, only these lists are synchronized; set in oSync:
+; - selected: identifiers of the selected Google lists
+; - newLists: selected categories without list in Google Tasks, to be created; keys are not case sensitive and have a prefix "k"
+; if oSync.lists is set, a new list that now exists in Google Tasks becomes a selected list
+;------------------------------------------------------------
+{
+	oSync.selected := ComObjCreate("Scripting.Dictionary") ; Google identifiers are case sensitive
+	oSync.newLists := ComObjCreate("Scripting.Dictionary")
+	oSync.newLists.CompareMode := 1 ; not case sensitive
+	for intIndex, strListId in StrSplit(Trim(o_Settings.ReadIniValue("Lists", " ", "GoogleTasks")), "|")
+		oSync.selected.Item(strListId) := true
+	for intIndex, strCategory in StrSplit(Trim(o_Settings.ReadIniValue("NewLists", " ", "GoogleTasks")), "|")
+		oSync.newLists.Item("k" . strCategory) := true
+
+	if IsObject(oSync.lists)
+		for strListId in oSync.lists
+			if oSync.newLists.Exists("k" . GoogleCategory(oSync.lists.Item(strListId)))
+				GoogleSelectionAdd(oSync, strListId, GoogleCategory(oSync.lists.Item(strListId)))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSelectionAdd(oSync, strListId, strCategory)
+; select a list created for a category
+;------------------------------------------------------------
+{
+	GoogleDictionarySet(oSync.selected, strListId, true)
+	GoogleDictionarySet(oSync.newLists, "k" . strCategory, false)
+	GoogleSelectionSave(oSync)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSelectionSave(oSync)
+;------------------------------------------------------------
+{
+	strLists := ""
+	for strListId in oSync.selected
+		strLists .= "|" . strListId
+	strNewLists := ""
+	for strKey in oSync.newLists
+		strNewLists .= "|" . SubStr(strKey, 2)
+	IniWrite, % SubStr(strLists, 2), % o_Settings.strIniFile, GoogleTasks, Lists
+	IniWrite, % SubStr(strNewLists, 2), % o_Settings.strIniFile, GoogleTasks, NewLists
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleDictionarySet(oDictionary, strKey, blnExists)
+; add or remove a key
+;------------------------------------------------------------
+{
+	if (blnExists)
+		oDictionary.Item(strKey) := true
+	else if oDictionary.Exists(strKey)
+		oDictionary.Remove(strKey)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleListForCategory(strCategory, oSync)
+; return the Google list with the name of a category (not case sensitive), or empty if none; if many lists have this name, a selected list first
+; names are compared with a prefix because AHK compares numeric names (example: "2027") as numbers
+;------------------------------------------------------------
+{
+	strFound := ""
+	for strListId in oSync.lists
+		if ("k" . GoogleCategory(oSync.lists.Item(strListId)) = "k" . strCategory)
+			if oSync.selected.Exists(strListId)
+				return strListId
+			else if !StrLen(strFound)
+				strFound := strListId
+	return strFound
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleCategoryIsSelected(strCategory, oSync)
+; return true if the tasks of a category must be synchronized: list selected, or new list to create; tasks without category are in the default list
+;------------------------------------------------------------
+{
+	strListId := (StrLen(strCategory) ? GoogleListForCategory(strCategory, oSync) : oSync.defaultList)
+	return (StrLen(strListId) ? oSync.selected.Exists(strListId) : oSync.newLists.Exists("k" . strCategory))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleCategoryChanged(strCategory, oState)
+; return true if the category of a synchronized task was changed in QAP since the last synchronization (subtasks are always in the list of their parent)
+;------------------------------------------------------------
+{
+	return (oState.HasKey("category") and !StrLen(oState.parent) and !GoogleIsSame(strCategory, oState.category))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleIsPaused(strCategory, oState, strListId, oSync)
+; return true if a synchronized task must not be changed, in QAP or in Google Tasks, because its list strListId is not selected
+; or because its category was changed in QAP to a list that is not selected; its link is kept to continue if the list is selected later
+;------------------------------------------------------------
+{
+	blnChanged := (StrLen(strCategory) and GoogleCategoryChanged(strCategory, oState))
+	if !oSync.selected.Exists(strListId)
+		return !(blnChanged and GoogleCategoryIsSelected(strCategory, oSync))
+	return (blnChanged and !GoogleCategoryIsSelected(strCategory, oSync) and oSync.lists.Exists(strListId) ; reading a missing key would add it
+		and "k" . strCategory <> "k" . GoogleCategory(oSync.lists.Item(strListId)))
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleReadLists(oSync)
+; read the lists of the user in Google Tasks and the lists selected in QAP; return an empty string if OK, else an error message; set in oSync:
+; - defaultList: identifier of the default list; lists: titles by identifier; selected and newLists (see GoogleSelectionLoad)
 ;------------------------------------------------------------
 {
 	oSync.lists := ComObjCreate("Scripting.Dictionary") ; Google identifiers are case sensitive, keys of Object() are not
-	oSync.tasks := ComObjCreate("Scripting.Dictionary")
 
 	oDefaultList := GoogleApi("GET", "users/@me/lists/@default")
 	if !IsObject(oDefaultList)
@@ -22671,9 +22896,28 @@ GoogleRead(oSync)
 			oSync.lists.Item(oList.id) := "" . oList.title
 		strPageToken := oResponse.nextPageToken
 	} until !StrLen(strPageToken)
+	GoogleSelectionLoad(oSync)
+	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleRead(oSync)
+; read the lists of the user in Google Tasks and the tasks in the selected lists; return an empty string if OK, else an error message; set in oSync:
+; - values set by GoogleReadLists
+; - tasks: active tasks by identifier (see GoogleTaskFromJson), and the synchronized tasks completed or deleted in Google Tasks
+;------------------------------------------------------------
+{
+	oSync.tasks := ComObjCreate("Scripting.Dictionary")
+	strError := GoogleReadLists(oSync)
+	if StrLen(strError)
+		return strError
 
 	for strListId in oSync.lists
 	{
+		if !oSync.selected.Exists(strListId)
+			continue
 		strPageToken := ""
 		Loop
 		{
@@ -22692,18 +22936,39 @@ GoogleRead(oSync)
 	{
 		oState := g_dicGoogleState.Item(strId)
 		GoogleStateDefaults(oState)
-		if !(oState.excluded) and (oState.gStatus = "needsAction") and !oSync.tasks.Exists(strId) and StrLen(oState.list)
+		if !(oState.excluded) and (oState.gStatus = "needsAction") and !oSync.tasks.Exists(strId) and StrLen(oState.list) and oSync.selected.Exists(oState.list)
 			saMissing.Push({id: strId, list: oState.list})
 	}
 	for intIndex, oMissing in saMissing
 	{
 		oTask := GoogleApi("GET", "lists/" . oMissing.list . "/tasks/" . oMissing.id)
-		if IsObject(oTask)
+		if IsObject(oTask) and !(oTask.deleted)
+		{
 			oSync.tasks.Item(oMissing.id) := GoogleTaskFromJson(oTask, oMissing.list)
-		else if (g_intGoogleStatus = 404)
-			oSync.tasks.Item(oMissing.id) := {id: oMissing.id, deleted: true}
-		else
+			continue
+		}
+		if !IsObject(oTask) and (g_intGoogleStatus <> 404)
 			return oTask
+
+		; not in its list anymore: moved to a list that is not selected, or deleted?
+		blnMoved := false
+		for strListId in oSync.lists
+			if !oSync.selected.Exists(strListId)
+			{
+				oTask := GoogleApi("GET", "lists/" . strListId . "/tasks/" . oMissing.id)
+				if IsObject(oTask) and !(oTask.deleted)
+				{
+					blnMoved := true
+					oState := GoogleState(oMissing.id)
+					oState.list := strListId ; the task is not synchronized anymore, but its link is kept
+					GoogleStateSave(oState)
+					break
+				}
+				if !IsObject(oTask) and (g_intGoogleStatus <> 404)
+					return oTask
+			}
+		if !(blnMoved)
+			oSync.tasks.Item(oMissing.id) := {id: oMissing.id, list: oMissing.list, deleted: true}
 	}
 	return ""
 }
@@ -22880,6 +23145,7 @@ GoogleTasksDeletedCount(oSync)
 	intCount := 0
 	for strId in oSync.items
 		if oSync.tasks.Exists(strId) and (oSync.tasks.Item(strId).deleted)
+			and !GoogleIsPaused(oSync.items.Item(strId).AA.strTaskCategory, GoogleState(strId), oSync.tasks.Item(strId).list, oSync)
 			intCount++
 	return intCount
 }
@@ -22906,7 +23172,7 @@ GoogleMerge(oSync, saStates, ByRef strResult)
 		GoogleStateDefaults(oState)
 		if (oState.excluded)
 			oState.excluded := 0 ; followed again
-		if oSync.tasks.Exists(strId)
+		if oSync.tasks.Exists(strId) and !GoogleIsPaused(oItem.AA.strTaskCategory, oState, oSync.tasks.Item(strId).list, oSync)
 			if (oSync.tasks.Item(strId).deleted)
 				saDeleted.Push(oItem)
 			else if GoogleMergeTask(oItem, oState, oSync.tasks.Item(strId), oSync, intConflicts)
@@ -23342,9 +23608,10 @@ GoogleImportTask(oGoogle, oParentMenu, oSync)
 
 
 ;------------------------------------------------------------
-GoogleSyncPlan(ByRef intNew, ByRef strNewNames, ByRef strNotSent := "")
+GoogleSyncPlan(oSync, ByRef intNew, ByRef strNewNames, ByRef strNotSent := "")
 ; return the tasks to compare with their last synchronized values, in the menus order (a parent task is always before its subtasks)
 ; tasks in shared menus are skipped; new tasks are skipped if they are completed or permanent (without "Mark as done")
+; tasks in lists that are not selected are skipped; subtasks are in the list of their parent
 ; strNotSent receives a message with the number of skipped tasks, empty if none
 ; the values are copied because the favorites objects can be reloaded while waiting for Google
 ;------------------------------------------------------------
@@ -23400,9 +23667,14 @@ GoogleSyncPlan(ByRef intNew, ByRef strNewNames, ByRef strNotSent := "")
 	for intIndex, oPlan in saPlan
 	{
 		oPlan.skip := (!StrLen(oPlan.id) and (oPlan.permanent or oPlan.status <> "needsAction"))
-		intSkipped += oPlan.skip
+		oState := GoogleState(oPlan.id)
+		oPlan.paused := (IsObject(oState) and GoogleIsPaused(oPlan.category, oState, oState.list, oSync))
+			or (oPlan.parentIndex and saPlan[oPlan.parentIndex].paused) ; keep the subtasks with their parent
 		if (oPlan.parentIndex) and (saPlan[oPlan.parentIndex].skip or saPlan[oPlan.parentIndex].parentIndex)
 			oPlan.parentIndex := 0
+		if (oPlan.paused) or (!IsObject(oState) and !oPlan.parentIndex and !GoogleCategoryIsSelected(oPlan.category, oSync))
+			oPlan.skip := true
+		intSkipped += oPlan.skip
 		if !(oPlan.skip or StrLen(oPlan.id))
 		{
 			intNew++
@@ -23590,12 +23862,6 @@ GoogleSyncRun(saPlan, strWindowId, oSync)
 	strErrors := ""
 	blnStopped := false
 
-	; lists by category (not case sensitive), to send the tasks in the list with the name of their category
-	; keys have a prefix because AHK does not find a numeric category (example: "2027") saved as text, or the reverse
-	aaLists := Object()
-	for strId in oSync.lists
-		if !aaLists.HasKey("k" . GoogleCategory(oSync.lists.Item(strId))) ; keep the first if two lists have the same name
-			aaLists["k" . GoogleCategory(oSync.lists.Item(strId))] := strId
 	strNewLists := ""
 
 	dicPrevious := ComObjCreate("Scripting.Dictionary") ; last task added by list and parent, to keep the menus order
@@ -23618,20 +23884,21 @@ GoogleSyncRun(saPlan, strWindowId, oSync)
 			strListId := GoogleState(strParentId).list
 		else if IsObject(oState) and ("k" . GoogleCategory(oSync.lists.Item(oState.list)) = "k" . oPlan.category)
 			strListId := oState.list
-		else if StrLen(oPlan.category) and aaLists.HasKey("k" . oPlan.category)
-			strListId := aaLists["k" . oPlan.category]
+		else if StrLen(oPlan.category) and StrLen(GoogleListForCategory(oPlan.category, oSync)) and GoogleCategoryIsSelected(oPlan.category, oSync)
+			strListId := GoogleListForCategory(oPlan.category, oSync)
 		else
 			strListId := (IsObject(oState) ? oState.list : oSync.defaultList)
 
-		; create the list if there is none with the name of the category
+		; create the list if there is none with the name of the category and if the user selected it
 		strError := ""
-		if (!StrLen(strParentId) and StrLen(oPlan.category) and oPlan.status = "needsAction" and !aaLists.HasKey("k" . oPlan.category)
+		if (!StrLen(strParentId) and StrLen(oPlan.category) and oPlan.status = "needsAction"
+			and !StrLen(GoogleListForCategory(oPlan.category, oSync)) and oSync.newLists.Exists("k" . oPlan.category)
 			and !(IsObject(oState) and !GoogleIsSame(oState.gParent, oState.parent))) ; except for a subtask moved by the user in Google Tasks
 		{
 			strError := GoogleListAdd(oPlan.category, oSync, strListId)
 			if !StrLen(strError)
 			{
-				aaLists["k" . oPlan.category] := strListId
+				GoogleSelectionAdd(oSync, strListId, oPlan.category)
 				strNewLists .= (StrLen(strNewLists) ? ", " : "") . oPlan.category
 			}
 		}
@@ -23956,7 +24223,7 @@ GoogleDateTimeUtc(strLocal)
 
 
 ;------------------------------------------------------------
-GoogleTasksShowStatus(strWindowId, strBusy := "", strError := "", strLists := "")
+GoogleTasksShowStatus(strWindowId, strBusy := "", strError := "")
 ; update the status and buttons of the Google Tasks dialog box, if it is still open
 ; strBusy: message displayed while waiting, with buttons disabled except Close
 ;------------------------------------------------------------
@@ -23971,32 +24238,110 @@ GoogleTasksShowStatus(strWindowId, strBusy := "", strError := "", strLists := ""
 	{
 		strStatus := (StrLen(strError) ? strError . "`r`n`r`n" : "")
 			. o_L[blnConnected ? "DialogGoogleTasksStatusConnected" : "DialogGoogleTasksStatusNotConnected"]
-		if StrLen(strLists)
-			strStatus .= "`r`n`r`n" . o_L["DialogGoogleTasksStatusLists"] . "`r`n" . strLists
-		else if StrLen(g_strGoogleSyncLastResult)
+		if (blnConnected and !GoogleSelectionExists())
+			strStatus .= "`r`n" . o_L["DialogGoogleTasksStatusSelectLists"]
+		if StrLen(g_strGoogleSyncLastResult)
 			strStatus .= "`r`n`r`n" . g_strGoogleSyncLastResult
 	}
 	GuiControl, 2:, f_strGoogleTasksStatus, %strStatus%
-	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_btnGoogleTasksSync
+	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_lvGoogleTasksLists
+	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected and GoogleSelectionExists()), f_btnGoogleTasksSync
+	GuiControl, % "2:Enable" . !StrLen(strBusy), f_btnGoogleTasksManage
 	GuiControl, % "2:Enable" . (!StrLen(strBusy) and !blnConnected), f_btnGoogleTasksConnect
 	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_btnGoogleTasksCheck
 	GuiControl, % "2:Enable" . (!StrLen(strBusy) and blnConnected), f_btnGoogleTasksDisconnect
+	GuiControl, % "2:Show" . !blnConnected, f_btnGoogleTasksConnect
+	GuiControl, % "2:Show" . (blnConnected ? 1 : 0), f_btnGoogleTasksDisconnect
 }
 ;------------------------------------------------------------
 
 
 ;------------------------------------------------------------
-GoogleTasksGetLists(ByRef strLists)
-; put the names of the user's lists in strLists, one per line; return an empty string if OK, else an error message
+GoogleTasksListsLoad(strWindowId)
+; load the Google lists in the Google Tasks dialog box with their number of active tasks, then the QAP categories without list; the selected lists are checked
+; return an empty string if OK, else an error message
 ;------------------------------------------------------------
 {
-	strLists := ""
-	oResponse := GoogleApi("GET", "users/@me/lists?maxResults=100")
-	if !IsObject(oResponse)
-		return oResponse
-	for intIndex, oList in oResponse.items
-		strLists .= "- " . oList.title . "`r`n"
+	if !(g_blnGoogleSyncInProgress)
+		GoogleStateLoad()
+	oSync := Object()
+	strError := GoogleReadLists(oSync)
+	if StrLen(strError)
+		return strError
+
+	oGoogleCounts := Object() ; same order as oSync.lists
+	for strListId in oSync.lists
+	{
+		intCount := 0
+		strPageToken := ""
+		Loop
+		{
+			oResponse := GoogleApi("GET", "lists/" . strListId . "/tasks?maxResults=100&showCompleted=false&fields=nextPageToken,items(id)"
+				. (StrLen(strPageToken) ? "&pageToken=" . UriEncode(strPageToken) : ""))
+			if !IsObject(oResponse)
+				return oResponse
+			intCount += (IsObject(oResponse.items) ? oResponse.items.Length() : 0)
+			strPageToken := oResponse.nextPageToken
+		} until !StrLen(strPageToken)
+		oGoogleCounts.Push(intCount)
+	}
+	if !WinExist("ahk_id " . strWindowId) ; dialog box closed while waiting for Google
+		return ""
+
+	oCounts := GoogleCountQapTasks(oSync)
+	g_blnGoogleListsLoading := true
+	Gui, 2:Default
+	Gui, 2:ListView, f_lvGoogleTasksLists
+	LV_Delete()
+	g_saGoogleListRows := Object()
+	for strListId in oSync.lists
+	{
+		g_saGoogleListRows.Push({id: strListId})
+		strTitle := oSync.lists.Item(strListId)
+		LV_Add(oSync.selected.Exists(strListId) ? "Check" : "", (GoogleIsSame(strListId, oSync.defaultList) ? L(o_L["DialogGoogleTasksListDefault"], strTitle) : strTitle)
+			, oGoogleCounts[A_Index], (oCounts.lists.Exists(strListId) ? oCounts.lists.Item(strListId) : 0))
+	}
+	for strKey in oCounts.newLists
+	{
+		strCategory := SubStr(strKey, 2)
+		g_saGoogleListRows.Push({category: strCategory})
+		LV_Add(oSync.newLists.Exists(strKey) ? "Check" : "", L(o_L["DialogGoogleTasksListNew"], strCategory), "", oCounts.newLists.Item(strKey))
+	}
+	g_blnGoogleListsLoading := false
 	return ""
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleCountQapTasks(oSync)
+; return the number of active QAP tasks for each Google list (lists: by identifier) and for the categories without list (newLists: by category with prefix "k")
+; tasks in shared menus, not followed or permanent are not counted
+;------------------------------------------------------------
+{
+	oCounts := {lists: ComObjCreate("Scripting.Dictionary"), newLists: ComObjCreate("Scripting.Dictionary")}
+	oCounts.newLists.CompareMode := 1 ; not case sensitive
+	saTasks := Object()
+	o_MainMenu.CollectTasks(saTasks)
+	for intKey, oItem in saTasks
+	{
+		if oItem.AA.oParentMenu.FavoriteIsUnderExternalMenu(oExternalMenu) or (SubStr(oItem.AA.strTaskGoogleId, 1, 1) = "!")
+			or (oItem.AA.strTaskStatus = "Done" or oItem.AA.strTaskStatus = "Abandoned")
+			continue
+		strCategory := oItem.AA.strTaskCategory
+		oState := GoogleState(oItem.AA.strTaskGoogleId)
+		if IsObject(oState) and oSync.lists.Exists(oState.list) and !(StrLen(strCategory) and GoogleCategoryChanged(strCategory, oState))
+			strListId := oState.list
+		else if (oItem.AA.blnTaskNoMarkDone and !IsObject(oState))
+			continue
+		else
+			strListId := (StrLen(strCategory) ? GoogleListForCategory(strCategory, oSync) : oSync.defaultList)
+		if StrLen(strListId)
+			oCounts.lists.Item(strListId) := (oCounts.lists.Exists(strListId) ? oCounts.lists.Item(strListId) : 0) + 1
+		else
+			oCounts.newLists.Item("k" . strCategory) := (oCounts.newLists.Exists("k" . strCategory) ? oCounts.newLists.Item("k" . strCategory) : 0) + 1
+	}
+	return oCounts
 }
 ;------------------------------------------------------------
 
