@@ -7805,7 +7805,7 @@ AddToIniOneDefaultMenu("", "", "Z") ; close Windows Apps menu
 if !InStr(A_ThisLabel, "FirstLaunch") ; avoid if adding the menu at first launch
 	AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
 
-IniWrite, 1, % o_Settings.strIniFile, Global, DefaultWindowsAppsMenuBuilt
+IniWriteWithRetry(1, o_Settings.strIniFile, "Global", "DefaultWindowsAppsMenuBuilt")
 
 g_intNextFavoriteNumber := ""
 g_strAddThisMenuName := ""
@@ -7836,7 +7836,7 @@ AddToIniOneDefaultMenu("", "", "Z") ; close Windows Apps menu
 if !InStr(A_ThisLabel, "FirstLaunch") ; avoid if adding the menu at first launch
 	AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
 
-IniWrite, 1, % o_Settings.strIniFile, Global, SnippetsDefaultMenuBuilt
+IniWriteWithRetry(1, o_Settings.strIniFile, "Global", "SnippetsDefaultMenuBuilt")
 
 g_intNextFavoriteNumber := ""
 g_strAddThisMenuName := ""
@@ -7880,7 +7880,7 @@ AddToIniOneDefaultMenu("", "", "Z") ; close My Tasks menu
 if !InStr(A_ThisLabel, "FirstLaunch") ; avoid if adding the menu at first launch
 	AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
 
-IniWrite, 1, % o_Settings.strIniFile, Global, TasksDefaultMenuBuilt
+IniWriteWithRetry(1, o_Settings.strIniFile, "Global", "TasksDefaultMenuBuilt")
 
 g_intNextFavoriteNumber := ""
 g_strAddThisMenuName := ""
@@ -7914,7 +7914,7 @@ AddToIniOneDefaultMenu("", "", "Z") ; close Windows Apps menu
 if !InStr(A_ThisLabel, "FirstLaunch") ; avoid if adding the menu at first launch
 	AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
 
-IniWrite, 1, % o_Settings.strIniFile, Global, DefaultQCEMenuBuilt
+IniWriteWithRetry(1, o_Settings.strIniFile, "Global", "DefaultQCEMenuBuilt")
 
 return
 ;------------------------------------------------------------
@@ -7998,7 +7998,7 @@ if (g_strAddThisMenuNameWithInstance = o_QAPfeatures.aaQAPFeaturesCodeByDefaultN
 
 AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
 
-IniWrite, 1, % o_Settings.strIniFile, Global, DefaultMenuBuilt
+IniWriteWithRetry(1, o_Settings.strIniFile, "Global", "DefaultMenuBuilt")
 
 g_intNextFavoriteNumber := ""
 g_strAddThisMenuName := ""
@@ -8031,7 +8031,7 @@ AddToIniOneDefaultMenu("", "", "Z") ; close Popular Contents menu
 
 AddToIniOneDefaultMenu("", "", "Z") ; restore end of main menu marker
 
-IniWrite, 1, % o_Settings.strIniFile, Global, DefaultDynamicMenusBuilt
+IniWriteWithRetry(1, o_Settings.strIniFile, "Global", "DefaultDynamicMenusBuilt")
 
 g_strAddThisMenuNameWithInstance := "" ; last used here
 
@@ -8047,7 +8047,16 @@ strInstance := ""
 
 Loop
 {
+	g_intAddToIniLine := A_Index
 	strIniLine := o_Settings.ReadIniValue("Favorite" . A_Index, "", "Favorites")
+	if (strIniLine = "ERROR") and IniFavoriteExists(o_Settings.strIniFile, A_Index) ; not the end, the file was in use by another program
+		Loop, % g_intIniFileRetries
+		{
+			strIniLine := o_Settings.ReadIniValue("Favorite" . g_intAddToIniLine, "", "Favorites")
+			if (strIniLine <> "ERROR")
+				break
+			Sleep, % g_intIniFileRetryDelay
+		}
 	if InStr(strIniLine, g_strAddThisMenuName . strInstance)
 		strInstance .= "+"
 	if (strIniLine = "ERROR")
@@ -8058,6 +8067,7 @@ Loop
 }
 g_strAddThisMenuNameWithInstance := g_strAddThisMenuName . strInstance
 
+g_intAddToIniLine := ""
 strInstance := ""
 
 return
@@ -8117,10 +8127,48 @@ AddToIniOneDefaultMenu(strLocation, strName, strFavoriteType, blnAddShortcut := 
 			strNewIniLine .= "||||||||||||||||||" . strTaskProperties . "|" ; empty fields 22 to 38, task properties in field 39
 	}
 	
-	IniWrite, %strNewIniLine%, % o_Settings.strIniFile, Favorites, Favorite%g_intNextFavoriteNumber%
+	IniWriteWithRetry(strNewIniLine, o_Settings.strIniFile, "Favorites", "Favorite" . g_intNextFavoriteNumber)
 	g_intNextFavoriteNumber++
 }
 ;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+IniWriteWithRetry(strValue, strIniFile, strSection, strKey)
+; write a value in an ini file, retry if the file is in use by another program (synchronization, antivirus, etc.); return true if OK
+;------------------------------------------------------------
+{
+	Loop, % g_intIniFileRetries
+	{
+		IniWrite, %strValue%, %strIniFile%, %strSection%, %strKey%
+		if !(ErrorLevel)
+			return true
+		Sleep, % g_intIniFileRetryDelay
+	}
+	return false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+IniFavoriteExists(strIniFile, intFavorite)
+; return true if the line of this favorite is in the [Favorites] section; IniRead returns the same result if a line is missing or if the file is in use
+;------------------------------------------------------------
+{
+	Loop, % g_intIniFileRetries
+	{
+		FileRead, strContent, %strIniFile%
+		if !(ErrorLevel)
+			break
+		Sleep, % g_intIniFileRetryDelay
+	}
+	intStart := InStr(strContent, "`n[Favorites]")
+	if !(intStart)
+		return false
+	intEnd := InStr(strContent, "`n[", , intStart + 1)
+	intFound := InStr(strContent, "`nFavorite" . intFavorite . "=", , intStart)
+	return (intFound and (!intEnd or intFound < intEnd))
+}
 
 
 ;-----------------------------------------------------------
