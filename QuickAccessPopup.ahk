@@ -36,6 +36,9 @@ Version: 12.5.2 (2026-12-##)
 Bug fix
 - fix incomplete default menus when the settings file is in use by another program at first launch
 - only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
+
+Anonymous usage statistics
+- add to the statistics: installation type (Easy Setup or portable), QAP language, Windows version, active file manager (Directory Opus or Total Commander) and if QAP runs with administrator rights
  
 Version: 12.5.1 (2026-12-22)
  
@@ -25963,6 +25966,10 @@ GetUsageStatsQuery(intDaysSinceLast)
 		+ (o_Settings.MenuPopup.blnAlternativeMenuShowNotification.IniValue ? 16384 : 0)
 		+ (o_Settings.LaunchAdvanced.blnRefreshWindowsAppsListAtStartup.IniValue ? 32768 : 0)
 		+ ((o_Settings.Database.intUsageDbIntervalSeconds.IniValue > 0 and !g_blnUsageDbEnabled) ? 65536 : 0) ; usage DB enabled but not working
+		+ (g_blnPortableMode ? 131072 : 0) ; this bit and the next ones added in stats format version 2
+		+ (o_FileManagers.P_intActiveFileManager = 2 ? 262144 : 0) ; Directory Opus
+		+ (o_FileManagers.P_intActiveFileManager = 3 ? 524288 : 0) ; Total Commander
+		+ (A_IsAdmin ? 1048576 : 0) ; QAP running with administrator rights (for any reason)
 
 	strInstallDate := o_Settings.ReadIniValue("InstallDate", " ")
 	intInstallDays := ""
@@ -25974,8 +25981,10 @@ GetUsageStatsQuery(intDaysSinceLast)
 
 	SysGet, intMonitors, MonitorCount
 
-	return "sv=1" ; stats format version
+	return "sv=2" ; stats format version (2: lng, os and option bits 131072 and up added)
 		. "&v=" . g_strCurrentVersion
+		. "&lng=" . o_Settings.Launch.strLanguageCode.IniValue
+		. "&os=" . A_OSVersion ; for example 10.0.26100 (build 22000 and up is Windows 11)
 		. "&sdays=" . intDaysSinceLast
 		. "&age=" . intInstallDays
 		. "&agu=" . o_Settings.ReadIniValue("InstallDateFromUpgrade", " ")
