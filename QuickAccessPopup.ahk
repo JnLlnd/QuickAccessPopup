@@ -6138,7 +6138,8 @@ global g_aaManageTasksReadOnlyByFile ; cache of read-only status of external set
 global g_aaManageTasksRemovedContainers ; containers of tasks removed in Manage Tasks (key: object address, value: container), to update the Customize window after closing
 global g_intManageTasksSortBy := 1 ; current "Sort by" choice in Manage Tasks (see TaskSortKey)
 global g_blnManageTasksSortDesc := false ; true if Manage Tasks is sorted in descending order (selecting the same "Sort by" choice again toggles the order)
-global g_strManageTasksButtons :="f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin|f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageFollow|f_btnTasksManageRemove|f_btnTasksManageClose"
+global g_strManageTasksButtonsRow1 := "f_btnTasksManageEdit|f_btnTasksManageItems|f_btnTasksManageDone|f_btnTasksManagePin" ; larger buttons
+global g_strManageTasksButtonsRow2 := "f_btnTasksManageLaunchAll|f_btnTasksManageShowMenu|f_btnTasksManageFollow|f_btnTasksManageRemove|f_btnTasksManageSync|f_btnTasksManageClose"
 global g_strGoogleClientId := "" ; identifier of QAP at Google, set in the file included below; Google Tasks is not available in QAP if this file is missing
 global g_strGoogleClientSecret := ""
 #Include *i %A_ScriptDir%\_QAP-google-client.ahk
@@ -21019,7 +21020,11 @@ if !(g_blnMenuReady)
 
 gosub, CheckShowSettings
 
-intWidth := 980
+; list width for a window of 1000 pixels, or less if the monitor is smaller; the user can enlarge the window
+SysGet, intMonitorWorkArea, MonitorWorkArea
+intWidth := ((intMonitorWorkAreaRight - intMonitorWorkAreaLeft) * 96 // A_ScreenDPI) - 60
+if (intWidth > 980)
+	intWidth := 980
 
 Gui, 1:Submit, NoHide
 g_intOriginalMenuPosition := (LV_GetCount() ? (LV_GetNext() ? LV_GetNext() : 0xFFFF) : 1) ; to restore position in listview after closing
@@ -21086,39 +21091,31 @@ for intIndex, strStatus in StrSplit(g_strTaskStatusCodes, "|")
 }
 LV_SetImageList(intTasksManageImageList)
 
-; buttons (Pin button created with the longest of Pin and Unpin labels)
+; buttons in two rows, placed by TasksManageButtonsPlace (Pin button created with the longest of Pin and Unpin labels)
+Gui, 2:Font, s10
 Gui, 2:Add, Button, x10 y+15 vf_btnTasksManageEdit gTasksManageEdit Disabled, % o_L["DialogTasksManageButtonEdit"]
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageItems gTasksManageItems Disabled, % o_L["DialogTasksManageButtonItems"]
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageDone gTasksManageMarkDone Disabled, % o_L["DialogTasksManageButtonDone"]
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManagePin gTasksManagePin Disabled
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageItems gTasksManageItems Disabled, % o_L["DialogTasksManageButtonItems"]
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageDone gTasksManageMarkDone Disabled, % o_L["DialogTasksManageButtonDone"]
+Gui, 2:Add, Button, x10 yp vf_btnTasksManagePin gTasksManagePin Disabled
 	, % (StrLen(o_L["DialogTasksManageButtonUnpin"]) > StrLen(o_L["DialogTasksManageButtonPin"]) ? o_L["DialogTasksManageButtonUnpin"] : o_L["DialogTasksManageButtonPin"])
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageLaunchAll gTasksManageLaunchAll Disabled, % o_L["DialogTasksManageButtonLaunchAll"]
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageShowMenu gTasksManageShowMenu Disabled, % o_L["DialogTasksManageButtonShowMenu"]
-; synchronization with Google Tasks, always created because of the position of the other buttons (button created with the longest of the two labels)
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageFollow gTasksManageFollow Disabled
+Gui, 2:Font
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageLaunchAll gTasksManageLaunchAll Disabled, % o_L["DialogTasksManageButtonLaunchAll"]
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageShowMenu gTasksManageShowMenu Disabled, % o_L["DialogTasksManageButtonShowMenu"]
+; synchronization with Google Tasks (button created with the longest of the two labels)
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageFollow gTasksManageFollow Disabled
 	, % (StrLen(o_L["DialogTasksManageButtonFollow"]) > StrLen(o_L["DialogTasksManageButtonUnfollow"]) ? o_L["DialogTasksManageButtonFollow"] : o_L["DialogTasksManageButtonUnfollow"])
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageRemove gTasksManageRemove Disabled, % o_L["DialogTasksManageButtonRemove"]
-Gui, 2:Add, Button, x+20 yp vf_btnTasksManageClose gGuiTasksManageClose, % o_L["GuiClose"]
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageRemove gTasksManageRemove Disabled, % o_L["DialogTasksManageButtonRemove"]
+Gui, 2:Add, Button, % "x10 yp vf_btnTasksManageSync gTasksManageSync " . (StrLen(g_strGoogleClientId) ? "" : "Hidden Disabled"), % o_L["DialogGoogleTasks"]
+Gui, 2:Add, Button, x10 yp vf_btnTasksManageClose gGuiTasksManageClose, % o_L["GuiClose"]
+TasksManageButtonsSize(g_strManageTasksButtonsRow1, 140, 30, 12, intWidth)
+TasksManageButtonsSize(g_strManageTasksButtonsRow2, 0, 10, 2, intWidth)
 GuiControl, 2:, f_btnTasksManagePin, % o_L["DialogTasksManageButtonPin"]
 GuiControl, 2:, f_btnTasksManageFollow, % o_L["DialogTasksManageButtonUnfollow"]
 
 Gosub, TasksManageListLoad
 
-; widen the list if its columns need more space (up to the monitor work area width), the window is autosized when shown
-intTasksManageColumnsWidth := 0
-Loop, 9 ; visible columns
-{
-	SendMessage, 0x101D, % A_Index - 1, 0, , ahk_id %strTasksManageListHwnd% ; LVM_GETCOLUMNWIDTH
-	intTasksManageColumnsWidth += ErrorLevel
-}
-intTasksManageColumnsWidth := (intTasksManageColumnsWidth * 96 // A_ScreenDPI) + 30 ; columns width in pixels (unscaled), add vertical scrollbar and borders
-SysGet, intMonitorWorkArea, MonitorWorkArea
-intTasksManageMaxWidth := ((intMonitorWorkAreaRight - intMonitorWorkAreaLeft) * 96 // A_ScreenDPI) - 60
-if (intTasksManageColumnsWidth > intWidth)
-	GuiControl, 2:Move, f_lvTasksManageList, % "w" . (intTasksManageColumnsWidth < intTasksManageMaxWidth ? intTasksManageColumnsWidth : intTasksManageMaxWidth)
-
-GuiCenterButtons(g_strGui2Hwnd, 10, 5, 10, "f_btnTasksManageEdit", "f_btnTasksManageItems", "f_btnTasksManageDone", "f_btnTasksManagePin"
-	, "f_btnTasksManageLaunchAll", "f_btnTasksManageShowMenu", "f_btnTasksManageFollow", "f_btnTasksManageRemove", "f_btnTasksManageClose")
+GuiControlGet, intTasksManageListPos, 2:Pos, f_lvTasksManageList
+TasksManageButtonsPlace(intTasksManageListPosY + intTasksManageListPosH + 15, intWidth + 20)
 
 g_blnManageTasksOpen := true ; before showing the window (used in 2GuiSize)
 Gosub, ShowGui2AndDisableGui1
@@ -21136,8 +21133,6 @@ strStatus := ""
 strIconFile := ""
 intIconIndex := ""
 intTasksManageImageList := ""
-intTasksManageColumnsWidth := ""
-intTasksManageMaxWidth := ""
 
 return
 ;------------------------------------------------------------
@@ -21234,6 +21229,11 @@ Loop, Parse, strTasksManageSortList, `n
 Loop, 9 ; visible columns
 	LV_ModifyCol(A_Index, "AutoHdr")
 LV_ModifyCol(10, 0) ; Index (hidden)
+SendMessage, 0x101D, 1, 0, , ahk_id %strTasksManageListHwnd% ; LVM_GETCOLUMNWIDTH, width required by the task names...
+intTasksManageNameWidth := ErrorLevel
+SendMessage, 0x101D, 6, 0, , ahk_id %strTasksManageListHwnd% ; ... and by the menu paths
+intTasksManageMenuWidth := ErrorLevel
+TasksManageColumnsFit(strTasksManageListHwnd, intTasksManageNameWidth, intTasksManageMenuWidth)
 
 if !LV_GetNext() and (A_ThisLabel = "TasksManageListLoad") and (intTasksManageFirstSelectedRow) and LV_GetCount()
 	LV_Modify((intTasksManageFirstSelectedRow <= LV_GetCount() ? intTasksManageFirstSelectedRow : LV_GetCount()), "Select")
@@ -21659,6 +21659,21 @@ return
 
 
 ;------------------------------------------------------------
+TasksManageSync:
+; close Manage Tasks and open the Google Tasks dialog box; the changes made in Manage Tasks must be saved before synchronizing
+;------------------------------------------------------------
+
+Gosub, GuiTasksManageClose
+if SettingsUnsaved()
+	Oops(1, o_L["DialogGoogleTasksSyncSaveFirst"])
+else
+	Gosub, GuiGoogleTasks
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 TasksManageAfterClose:
 ; called by 2GuiClose when closing Manage Tasks: refresh the Customize window list;
 ; if the menu displayed in the Customize window was removed with a task, display the parent menu of this task
@@ -21701,24 +21716,100 @@ TasksManageResize:
 ;------------------------------------------------------------
 
 GuiControlGet, intTasksManageListPos, 2:Pos, f_lvTasksManageList
-GuiControlGet, intTasksManageFirstButtonPos, 2:Pos, f_btnTasksManageEdit
-GuiControlGet, intTasksManageLastButtonPos, 2:Pos, f_btnTasksManageClose
+GuiControlGet, intTasksManageRow1Pos, 2:Pos, f_btnTasksManageEdit
+GuiControlGet, intTasksManageRow2Pos, 2:Pos, f_btnTasksManageClose
 
-intTasksManageButtonsY := A_GuiHeight - intTasksManageFirstButtonPosH - 10
-intTasksManageDeltaX := ((A_GuiWidth - (intTasksManageLastButtonPosX + intTasksManageLastButtonPosW - intTasksManageFirstButtonPosX)) // 2) - intTasksManageFirstButtonPosX
-
+intTasksManageButtonsY := A_GuiHeight - intTasksManageRow1PosH - 10 - intTasksManageRow2PosH - 10
 GuiControl, 2:Move, f_lvTasksManageList
 	, % "w" . (A_GuiWidth - (2 * intTasksManageListPosX)) . " h" . (intTasksManageButtonsY - 15 - intTasksManageListPosY)
-Loop, Parse, g_strManageTasksButtons, |
-{
-	GuiControlGet, intTasksManageButtonPos, 2:Pos, %A_LoopField%
-	GuiControl, 2:MoveDraw, %A_LoopField%, % "x" . (intTasksManageButtonPosX + intTasksManageDeltaX) . " y" . intTasksManageButtonsY
-}
+TasksManageColumnsFit(strTasksManageListHwnd, intTasksManageNameWidth, intTasksManageMenuWidth)
+TasksManageButtonsPlace(intTasksManageButtonsY, A_GuiWidth)
 
 intTasksManageButtonsY := ""
-intTasksManageDeltaX := ""
 
 return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageButtonsSize(strButtons, intMinWidth, intAddWidth, intAddHeight, intMaxWidth)
+; give the same size to the buttons of a row (at least intMinWidth), or only the same height if the row would be too wide (example: long translated labels)
+;------------------------------------------------------------
+{
+	intWidest := 0
+	intHighest := 0
+	saButtons := StrSplit(strButtons, "|")
+	for intIndex, strButton in saButtons
+	{
+		GuiControlGet, intPos, 2:Pos, %strButton%
+		if (intPosW > intWidest)
+			intWidest := intPosW
+		if (intPosH > intHighest)
+			intHighest := intPosH
+	}
+	if (intWidest + intAddWidth < intMinWidth)
+		intWidest := intMinWidth - intAddWidth
+	blnSameWidth := ((intWidest + intAddWidth + 10) * saButtons.Length() - 10 <= intMaxWidth)
+	for intIndex, strButton in saButtons
+		GuiControl, 2:Move, %strButton%, % (blnSameWidth ? "w" . (intWidest + intAddWidth) : "") . " h" . (intHighest + intAddHeight)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageButtonsPlace(intY, intGuiWidth)
+; center the two rows of buttons in the window, the first row at intY
+;------------------------------------------------------------
+{
+	for intRow, strButtons in [g_strManageTasksButtonsRow1, g_strManageTasksButtonsRow2]
+	{
+		saButtons := Object()
+		intRowWidth := -10
+		Loop, Parse, strButtons, |
+		{
+			if (A_LoopField = "f_btnTasksManageSync" and !StrLen(g_strGoogleClientId)) ; hidden button
+				continue
+			GuiControlGet, intPos, 2:Pos, %A_LoopField%
+			saButtons.Push({name: A_LoopField, width: intPosW})
+			intRowWidth += intPosW + 10
+		}
+		intX := (intGuiWidth - intRowWidth) // 2
+		for intIndex, oButton in saButtons
+		{
+			GuiControl, 2:MoveDraw, % oButton.name, % "x" . intX . " y" . intY
+			intX += oButton.width + 10
+		}
+		intY += intPosH + 10
+	}
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+TasksManageColumnsFit(strListHwnd, intNameWidth, intMenuWidth)
+; fit the columns in the list: only the Task Name and Menu columns are narrowed, up to the widths they require (intNameWidth and intMenuWidth)
+; widths are in real pixels (not scaled)
+;------------------------------------------------------------
+{
+	WinGetPos, , , intAvailable, , ahk_id %strListHwnd%
+	SysGet, intScrollbarWidth, 2 ; SM_CXVSCROLL
+	intAvailable -= intScrollbarWidth + 6 ; vertical scrollbar and borders
+	for intIndex, intColumn in [0, 2, 3, 4, 5, 7, 8] ; other visible columns (zero-based)
+	{
+		SendMessage, 0x101D, %intColumn%, 0, , ahk_id %strListHwnd% ; LVM_GETCOLUMNWIDTH
+		intAvailable -= ErrorLevel
+	}
+	if (intNameWidth + intMenuWidth > intAvailable)
+	{
+		intMinimum := 100 * A_ScreenDPI // 96
+		intShare := (intAvailable - intNameWidth > intAvailable // 2 ? intAvailable - intNameWidth : intAvailable // 2)
+		if (intMenuWidth > intShare)
+			intMenuWidth := (intShare > intMinimum ? intShare : intMinimum)
+		intNameWidth := (intAvailable - intMenuWidth > intMinimum ? intAvailable - intMenuWidth : intMinimum)
+	}
+	SendMessage, 0x101E, 1, %intNameWidth%, , ahk_id %strListHwnd% ; LVM_SETCOLUMNWIDTH
+	SendMessage, 0x101E, 6, %intMenuWidth%, , ahk_id %strListHwnd%
+}
 ;------------------------------------------------------------
 
 
