@@ -14341,7 +14341,7 @@ GetTargetWinIdAndClass(ByRef strThisId, ByRef strThisClass, blnActivate := false
 		else if WindowIsExplorer(strThisClass)
 			or (WindowIsDirectoryOpus(strThisClass) and o_FileManagers.P_intActiveFileManager = 2)
 			or (WindowIsTotalCommander(strThisClass) and o_FileManagers.P_intActiveFileManager = 3)
-			or (WindowIsDialog(strThisClass, strIDs%intThisIDIndex%) and !blnExcludeDialogBox)
+			or ((WindowIsDialog(strThisClass, strIDs%intThisIDIndex%) or WindowIsTreeview(strIDs%intThisIDIndex%) or WindowIsJavaDialog(strThisClass, strIDs%intThisIDIndex%)) and !blnExcludeDialogBox)
 		{
 			if (blnActivate)
 			{
@@ -23949,7 +23949,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	Diag(A_ThisFunc, "blnAlwaysLaunchURLs", o_Settings.Execution.blnAlwaysLaunchURLs.IniValue)
 	
 	blnCanNavigate := WindowIsExplorer(g_strTargetClass) or WindowIsConsole(g_strTargetClass)
-		or (o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId)
+		or (o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and (WindowIsDialog(g_strTargetClass, g_strTargetWinId) or WindowIsTreeview(g_strTargetWinId) or WindowIsJavaDialog(g_strTargetClass, g_strTargetWinId))
 			and (!StrLen(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog) or !MeetConditions(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog, g_strTargetWinId)))
 		or (o_FileManagers.P_intActiveFileManager = 2 and WindowIsDirectoryOpus(g_strTargetClass))
 		or (o_FileManagers.P_intActiveFileManager = 3 and WindowIsTotalCommander(g_strTargetClass))
@@ -23982,7 +23982,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 			blnCanNavigate := true
 	
 	; check if we will show the "change folder alert" before opening the selected favorite, if the favorite is a folder
-	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId))
+	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and (WindowIsDialog(g_strTargetClass, g_strTargetWinId) or WindowIsTreeview(g_strTargetWinId) or WindowIsJavaDialog(g_strTargetClass, g_strTargetWinId)))
 	{
 		blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
 		g_blnShowChangeFolderInDialogAlert := !(blnChangeFolderInDialogAlertRead)
@@ -24051,13 +24051,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 		return o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue
 	}
 
-	if WindowIsTreeview(g_strTargetWinId)
-	{
-		Diag(A_ThisFunc, "return-4 (treeview)", false)
-		return false
-	}
-	
-	if WindowIsDialog(g_strTargetClass, g_strTargetWinId) ; known issue: this code is not executed when blnExclusionMouseListWhitelist=1 (Approved) - bug never reported.
+	if (WindowIsDialog(g_strTargetClass, g_strTargetWinId) or WindowIsTreeview(g_strTargetWinId) or WindowIsJavaDialog(g_strTargetClass, g_strTargetWinId)) ; known issue: this code is not executed when blnExclusionMouseListWhitelist=1 (Approved) - bug never reported.
 		and StrLen(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog)
 		and MeetConditions(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog, g_strTargetWinId)
 	; code executed only for keyboard trigger (for mouse trigger, it was processed above)
@@ -24286,21 +24280,244 @@ DialogHasRequiredControls(strWinId)
 
 ;------------------------------------------------------------
 WindowIsTreeview(strWinId)
-; Disable popup menu in folder select dialog boxes (like those displayed by FileSelectFolder)
-; because their Edit1 control does not react as expected in NavigateDialog.
-; Signature: contains both SysTreeView321 and SHBrowseForFolder controls (tested on Win7 and Win10)
-; but NOT 100% sure this is a unique signature...
+; Detect classic SHBrowseForFolder folder picker dialog boxes (class #32770 with SysTreeView321 and SHBrowseForFolder)
 ;------------------------------------------------------------
 {
+	WinGetClass, strClass, ahk_id %strWinId%
+	if (strClass <> "#32770")
+		return false
 	WinGet, strControlsList, ControlList, ahk_id %strWinId%
-	blnIsTreeView := InStr(strControlsList, "SysTreeView321") and InStr(strControlsList, "SHBrowseForFolder")
-	if (blnIsTreeView)
+	return InStr(strControlsList, "SysTreeView321") and InStr(strControlsList, "SHBrowseForFolder")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NavigateTreeviewDialog(strWinId, strLocation)
+; Navigate a classic SHBrowseForFolder dialog to strLocation without pressing OK.
+; Primary: BFFM_SETSELECTIONW into the dialog's process (32-bit and 64-bit targets, and virtual/special folders via PIDL).
+; Fallback: level-by-level type-ahead tree walk with keyboard input.
+;------------------------------------------------------------
+{
+	if NavigateTreeviewDialogByMessage(strWinId, strLocation)
+		return true
+	return NavigateTreeviewDialogByKeys(strWinId, strLocation)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NavigateTreeviewDialogByMessage(strWinId, strLocation)
+; Send BFFM_SETSELECTIONW (WM_USER+103 = 0x0467) with a UTF-16 path (wParam=1) or PIDL (wParam=0) in the target process.
+;------------------------------------------------------------
+{
+	hWnd := strWinId + 0
+	if (!hWnd)
+		return false
+
+	strPath := Trim(strLocation)
+	if (!StrLen(strPath))
+		return false
+	WinGet, dwPid, PID, ahk_id %strWinId%
+	if (!dwPid)
+		return false
+	blnIsVirtual := (SubStr(strPath, 1, 6) = "shell:") or (SubStr(strPath, 1, 2) = "::{")
+	pidl := 0
+	if (blnIsVirtual)
 	{
-		TrayTip, % o_L["WindowIsTreeviewTitle"], % o_L["WindowIsTreeviewText"], , 18 ; 2 warning icon + 16 no sound
-		Sleep, 20 ; tip from Lexikos for Windows 10 "Just sleep for any amount of time after each call to TrayTip" (http://ahkscript.org/boards/viewtopic.php?p=50389&sid=29b33964c05f6a937794f88b6ac924c0#p50389)
+		hr := DllCall("shell32\SHParseDisplayName", "WStr", strPath, "Ptr", 0, "Ptr*", pidl, "UInt", 0, "UInt*", 0, "Int")
+		if (hr != 0 or !pidl)
+			return false
+		cbSize := DllCall("shell32\ILGetSize", "Ptr", pidl, "UInt")
+		if (!cbSize)
+		{
+			DllCall("ole32\CoTaskMemFree", "Ptr", pidl)
+			return false
+		}
+		pLocalSrc := pidl
+		wParam := 0 ; FALSE: lParam is a PIDL
 	}
-	
-	return blnIsTreeView
+	else
+	{
+		if RegExMatch(strPath, "^[A-Za-z]:$")
+			strPath .= "\"
+		else if !RegExMatch(strPath, "^[A-Za-z]:\\+$") and !RegExMatch(strPath, "^\\\\[^\\]+\\[^\\]+\\?$")
+			strPath := RTrim(strPath, "\")
+		cbSize := (StrLen(strPath) + 1) * 2 ; UTF-16LE including null terminator
+		pLocalSrc := &strPath
+		wParam := 1 ; TRUE: lParam is a WCHAR path string
+	}
+	; PROCESS_VM_OPERATION (0x0008) | PROCESS_VM_WRITE (0x0020) = 0x0028
+	hProcess := DllCall("OpenProcess", "UInt", 0x0028, "Int", 0, "UInt", dwPid, "Ptr")
+	if (!hProcess)
+	{
+		if (pidl)
+			DllCall("ole32\CoTaskMemFree", "Ptr", pidl)
+		return false
+	}
+	; MEM_COMMIT (0x1000) | MEM_RESERVE (0x2000) = 0x3000, PAGE_READWRITE = 0x04
+	pRemote := DllCall("VirtualAllocEx", "Ptr", hProcess, "Ptr", 0, "UPtr", cbSize, "UInt", 0x3000, "UInt", 0x04, "Ptr")
+	if (!pRemote)
+	{
+		DllCall("CloseHandle", "Ptr", hProcess)
+		if (pidl)
+			DllCall("ole32\CoTaskMemFree", "Ptr", pidl)
+		return false
+	}
+	cbWritten := 0
+	blnWritten := DllCall("WriteProcessMemory", "Ptr", hProcess, "Ptr", pRemote, "Ptr", pLocalSrc, "UPtr", cbSize, "UPtr*", cbWritten, "Int")
+	blnSent := false
+	if (blnWritten)
+	{
+		dwResult := 0
+		; BFFM_SETSELECTIONW = WM_USER (0x0400) + 103 = 0x0467, SMTO_ABORTIFHUNG = 0x0002
+		blnSent := DllCall("SendMessageTimeoutW", "Ptr", hWnd, "UInt", 0x0467, "UPtr", wParam, "Ptr", pRemote, "UInt", 0x0002, "UInt", 5000, "UPtr*", dwResult, "UPtr")
+	}
+	DllCall("VirtualFreeEx", "Ptr", hProcess, "Ptr", pRemote, "UPtr", 0, "UInt", 0x8000) ; MEM_RELEASE
+	DllCall("CloseHandle", "Ptr", hProcess)
+	if (pidl)
+		DllCall("ole32\CoTaskMemFree", "Ptr", pidl)
+	if (!blnWritten or !blnSent)
+		return false
+	if (WinExist("A") <> strWinId)
+		WinActivate, ahk_id %strWinId%
+	ControlFocus, SysTreeView321, ahk_id %strWinId%
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NavigateTreeviewDialogByKeys(strWinId, strLocation)
+; Fallback for tree-view folder pickers when BFFM_SETSELECTIONW fails:
+; walk the path level by level using Home, type-ahead folder names, and Right to expand.
+;------------------------------------------------------------
+{
+	strPath := Trim(strLocation)
+	if !RegExMatch(strPath, "^([A-Za-z]:)(?:\\(.*))?$", m)
+		return false
+	strDrive := m1 . "\"
+	strRest := RTrim(m2, "\")
+	strThisPC := ""
+	strDriveName := ""
+	try
+	{
+		oShell := ComObjCreate("Shell.Application")
+		strThisPC := oShell.NameSpace(17).Self.Name ; ssfDRIVES (This PC)
+		strDriveName := oShell.NameSpace(strDrive).Self.Name
+	}
+	if (!StrLen(strThisPC) or !StrLen(strDriveName))
+		return false
+	saSteps := [strThisPC, strDriveName]
+	if StrLen(strRest)
+	{
+		Loop, Parse, strRest, \
+			if StrLen(A_LoopField)
+				saSteps.Push(A_LoopField)
+	}
+	if (WinExist("A") <> strWinId)
+	{
+		WinActivate, ahk_id %strWinId%
+		WinWaitActive, ahk_id %strWinId%, , 1
+	}
+	ControlFocus, SysTreeView321, ahk_id %strWinId%
+	Sleep, 100
+	blnWasSuspended := A_IsSuspended
+	if (!blnWasSuspended)
+		Suspend, On
+	intPrevDelay := A_KeyDelay
+	SetKeyDelay, 30, 10
+	SendEvent, {Home}
+	Sleep, 120
+	SendEvent, {Right}
+	Sleep, 150
+	for intIdx, strSeg in saSteps
+	{
+		SendEvent, {Raw}%strSeg%
+		Sleep, 180
+		if (intIdx < saSteps.Length())
+		{
+			SendEvent, {Right}
+			Sleep, 300
+		}
+	}
+	SetKeyDelay, %intPrevDelay%
+	if (!blnWasSuspended)
+		Suspend, Off
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+WindowIsJavaDialog(strClass, strWinId)
+; Detect Java Swing/AWT windows (SunAwtDialog or SunAwtFrame) belonging to javaw.exe, java.exe, or JDownloader2.exe.
+;------------------------------------------------------------
+{
+	if (strClass <> "SunAwtDialog" and strClass <> "SunAwtFrame")
+		return false
+	WinGet, strProcessName, ProcessName, ahk_id %strWinId%
+	return (strProcessName = "javaw.exe" or strProcessName = "java.exe" or strProcessName = "JDownloader2.exe")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NavigateJavaDialog(strWinId, strLocation)
+; Navigate a Java Swing file chooser dialog by focusing its path field (Alt+N) and pasting the path via the clipboard.
+; Does not press Enter or trigger Save/Cancel, and restores the previous clipboard contents.
+;------------------------------------------------------------
+{
+	strPath := Trim(strLocation)
+	if (!StrLen(strPath))
+		return false
+	; Resolve shell:/virtual special folders to a filesystem path when possible
+	if (SubStr(strPath, 1, 6) = "shell:" or SubStr(strPath, 1, 2) = "::{")
+	{
+		pidl := 0
+		hr := DllCall("shell32\SHParseDisplayName", "WStr", strPath, "Ptr", 0, "Ptr*", pidl, "UInt", 0, "UInt*", 0, "Int")
+		if (hr != 0 or !pidl)
+			return false
+		VarSetCapacity(strBuf, 2048, 0)
+		blnGotPath := DllCall("shell32\SHGetPathFromIDListW", "Ptr", pidl, "Str", strBuf, "Int")
+		DllCall("ole32\CoTaskMemFree", "Ptr", pidl)
+		if (!blnGotPath or !StrLen(strBuf))
+			return false
+		strPath := strBuf
+	}
+	if (WinExist("A") <> strWinId)
+	{
+		WinActivate, ahk_id %strWinId%
+		WinWaitActive, ahk_id %strWinId%, , 1
+	}
+	if !WinActive("ahk_id " . strWinId)
+		return false
+	Sleep, 100
+	objPrevClip := ClipboardAll
+	Clipboard := ""
+	Clipboard := strPath
+	ClipWait, 1
+	if (ErrorLevel)
+	{
+		Clipboard := objPrevClip
+		objPrevClip := ""
+		return false
+	}
+	blnWasSuspended := A_IsSuspended
+	if (!blnWasSuspended)
+		Suspend, On
+	; Focus the File/Folder/Directory name field via mnemonic Alt+N, select all, and paste without pressing Enter
+	SendInput, !n
+	Sleep, 100
+	SendInput, ^a
+	Sleep, 50
+	SendInput, ^v
+	Sleep, 150
+	if (!blnWasSuspended)
+		Suspend, Off
+	Clipboard := objPrevClip
+	objPrevClip := ""
+	return true
 }
 ;------------------------------------------------------------
 
@@ -24615,6 +24832,8 @@ if (g_blnAlternativeMenu and g_blnManageTasksOpen) ; Alternative menu features w
 if (o_Settings.FileManagers.blnAlwaysNavigate.IniValue and !(g_blnAlternativeMenu)
 	and InStrFavoriteType("Folder|Special|FTP", o_ThisFavorite.AA.strFavoriteType)
 	and !WindowIsDialog(g_strTargetClass, g_strTargetWinId)
+	and !WindowIsTreeview(g_strTargetWinId)
+	and !WindowIsJavaDialog(g_strTargetClass, g_strTargetWinId)
 	and !WindowIsConsole(g_strTargetClass))
 {
 	; GetTargetWinIdAndClass(ByRef strThisId, ByRef strThisClass, blnActivate := false, blnExcludeDialogBox := false, blnIncludeBrowsers := false)
@@ -24888,7 +25107,7 @@ GetSpecialFolderLocation(ByRef strHotkeyTypeDetected, ByRef strTargetName, aaIte
 	
 	if (strTargetName = "Explorer")
 		strUse := aaSpecialFolder.strUse4NavigateExplorer
-	else if (strTargetName = "Dialog")
+	else if (strTargetName = "Dialog" or strTargetName = "Treeview" or strTargetName = "JavaDialog")
 		strUse := aaSpecialFolder.strUse4Dialog
 	else if (strTargetName = "Console")
 		strUse := aaSpecialFolder.strUse4Console
@@ -28209,7 +28428,7 @@ if (A_ThisLabel = "GuiQuickLaunchEvents" or A_ThisLabel = "QuickLaunchEnter")
 				and (WindowIsExplorer(g_strTargetClass)
 					or (WindowIsDirectoryOpus(g_strTargetClass) and o_FileManagers.P_intActiveFileManager = 2)
 					or (WindowIsTotalCommander(g_strTargetClass) and o_FileManagers.P_intActiveFileManager = 3)
-					or (WindowIsDialog(g_strTargetClass, g_strTargetWinId) and !blnExcludeDialogBox)))
+					or ((WindowIsDialog(g_strTargetClass, g_strTargetWinId) or WindowIsTreeview(g_strTargetWinId) or WindowIsJavaDialog(g_strTargetClass, g_strTargetWinId)) and !blnExcludeDialogBox)))
 				? "Navigate" : "Launch")
 					
 			Gosub, OpenFavoriteFromQuickLaunch
@@ -39022,6 +39241,20 @@ class Container
 					if (WinExist("A") <> g_strTargetWinId) ; sometimes initialy active window loses focus, so we'll activate it again
 						WinActivate, ahk_id %g_strTargetWinId%
 				}
+				else if (this.aaTemp.strTargetAppName = "Treeview")
+				{
+					if !NavigateTreeviewDialog(g_strTargetWinId, this.aaTemp.strFullLocation)
+					{
+						TrayTip, % o_L["WindowIsTreeviewTitle"], % o_L["WindowIsTreeviewText"], , 18 ; 2 warning icon + 16 no sound
+						Sleep, 20 ; tip from Lexikos for Windows 10 "Just sleep for any amount of time after each call to TrayTip"
+						return 1 ; error code
+					}
+				}
+				else if (this.aaTemp.strTargetAppName = "JavaDialog")
+				{
+					if !NavigateJavaDialog(g_strTargetWinId, this.aaTemp.strFullLocation)
+						return 1 ; error code
+				}
 				else ; Unknown
 				{
 					Oops(0, o_L["OopsUnknownTargetAppName"])
@@ -39827,8 +40060,10 @@ class Container
 				this.aaTemp.strTargetAppName := "Console"
 			else if WindowIsDialog(g_strTargetClass, this.aaTemp.strTargetWinId)
 				this.aaTemp.strTargetAppName := "Dialog"
-			; else if WindowIsTreeview(this.aaTemp.strTargetWinId)
-			;	this.aaTemp.strTargetAppName := "Treeview"
+			else if WindowIsTreeview(this.aaTemp.strTargetWinId)
+				this.aaTemp.strTargetAppName := "Treeview"
+			else if WindowIsJavaDialog(g_strTargetClass, this.aaTemp.strTargetWinId)
+				this.aaTemp.strTargetAppName := "JavaDialog"
 			else if WindowIsDirectoryOpus(g_strTargetClass) and (o_FileManagers.P_intActiveFileManager = 2)
 				this.aaTemp.strTargetAppName := "DirectoryOpus"
 			else if WindowIsTotalCommander(g_strTargetClass) and (o_FileManagers.P_intActiveFileManager = 3)
@@ -39860,7 +40095,7 @@ class Container
 				if ((this.aaTemp.strOpenFavoriteLabel = "OpenFavoriteFromGroup" or this.AA.oParentMenu.AA.blnGroupInMenu)
 					and this.AA.oParentMenu.AA.strGroupRestoreWithExplorerOrOther = "Windows Explorer")
 					this.aaTemp.strTargetAppName := "Explorer"
-				else if InStr("Desktop|Dialog|Console|Unknown", this.aaTemp.strTargetAppName) ; these targets cannot launch in a new window
+				else if InStr("Desktop|Dialog|Treeview|JavaDialog|Console|Unknown", this.aaTemp.strTargetAppName) ; these targets cannot launch in a new window
 					or (o_FileManagers.P_intActiveFileManager > 1) ; use file managers DirectoryOpus, TotalCommander or QAPconnect
 					if (o_FileManagers.P_intActiveFileManager = 2)
 						this.aaTemp.strTargetAppName := "DirectoryOpus"
