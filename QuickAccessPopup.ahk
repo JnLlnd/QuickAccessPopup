@@ -35,6 +35,7 @@ Version: 12.5.2 (2026-12-##)
  
 Bug fix
 - fix incomplete default menus when the settings file is in use by another program at first launch
+- only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
  
 Version: 12.5.1 (2026-12-22)
  
@@ -6434,13 +6435,15 @@ IniWrite, %g_strCurrentVersion%, % o_Settings.strIniFile, Global, % "LastVersion
 IniWrite, % (g_blnPortableMode ? "Portable" : "Easy Setup"), % o_Settings.strIniFile, Global, Installation
 
 ; installation date for usage statistics, written once (when upgrading from a version without InstallDate, the real installation date is unknown)
-if !StrLen(o_Settings.ReadIniValue("InstallDate", " "))
+; (if the settings file is in use, a missing InstallDate would replace the real one; try again at next startup)
+if IniFileReadable(o_Settings.strIniFile) and !StrLen(o_Settings.ReadIniValue("InstallDate", " "))
 {
-	IniWrite, %A_Now%, % o_Settings.strIniFile, Global, InstallDate
-	IniWrite, % (intStartups > 1 ? 1 : 0), % o_Settings.strIniFile, Global, InstallDateFromUpgrade
+	IniWriteWithRetry(A_Now, o_Settings.strIniFile, "Global", "InstallDate")
+	IniWriteWithRetry((intStartups > 1 ? 1 : 0), o_Settings.strIniFile, "Global", "InstallDateFromUpgrade")
 }
 
 ; usage statistics: first check 2 minutes after startup, then every hour (see UsageStatsCheck)
+global g_strUsageStatsLastSent := "" ; date-time of the last successful send in this session (in case LastStatsSent cannot be written in the settings file)
 SetTimer, UsageStatsCheck, -120000
 
 ; menu auto refresh settings
@@ -8146,6 +8149,23 @@ IniWriteWithRetry(strValue, strIniFile, strSection, strKey)
 	Loop, % g_intIniFileRetries
 	{
 		IniWrite, %strValue%, %strIniFile%, %strSection%, %strKey%
+		if !(ErrorLevel)
+			return true
+		Sleep, % g_intIniFileRetryDelay
+	}
+	return false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+IniFileReadable(strIniFile)
+; return true if the ini file can be read, retry if the file is in use by another program; IniRead returns the default value if a key is missing or if the file is in use
+;------------------------------------------------------------
+{
+	Loop, % g_intIniFileRetries
+	{
+		FileRead, strContent, %strIniFile%
 		if !(ErrorLevel)
 			return true
 		Sleep, % g_intIniFileRetryDelay
@@ -25846,7 +25866,12 @@ SetTimer, UsageStatsCheck, 3600000 ; check again every hour (replaces the one-ti
 if !(o_Settings.Launch.blnSendUsageStats.IniValue)
 	return
 
+if !IniFileReadable(o_Settings.strIniFile) ; if the settings file is in use, a missing LastStatsSent would be taken for "never sent"; try again at next check
+	return
+
 strUsageStatsLastSent := o_Settings.ReadIniValue("LastStatsSent", " ")
+if (g_strUsageStatsLastSent > strUsageStatsLastSent) ; last send in this session is more recent if LastStatsSent could not be written (settings file read-only, etc.)
+	strUsageStatsLastSent := g_strUsageStatsLastSent
 intUsageStatsDaysSinceLast := "" ; empty if stats were never sent
 if StrLen(strUsageStatsLastSent)
 {
@@ -25858,7 +25883,10 @@ if StrLen(strUsageStatsLastSent)
 
 strUsageStatsResponse := UsageStatsSendRequest("https://www.quickaccesspopup.com/latest/qap-stats.php?" . GetUsageStatsQuery(intUsageStatsDaysSinceLast))
 if InStr(strUsageStatsResponse, "[[OK]]") ; else try again at next check
-	IniWrite, %A_Now%, % o_Settings.strIniFile, Global, LastStatsSent
+{
+	g_strUsageStatsLastSent := A_Now ; remembered for this session in case the settings file cannot be written
+	IniWriteWithRetry(g_strUsageStatsLastSent, o_Settings.strIniFile, "Global", "LastStatsSent")
+}
 
 strUsageStatsLastSent := ""
 intUsageStatsDaysSinceLast := ""
