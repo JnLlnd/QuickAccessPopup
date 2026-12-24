@@ -31,9 +31,10 @@ limitations under the License.
 HISTORY
 =======
 
-Version: 12.5.2 (2026-12-##)
+Version BETA: 12.5.1.9.1 (2026-12-##)
  
 Bug fix
+- fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh")
 - fix incomplete default menus when the settings file is in use by another program at first launch
 - only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
 
@@ -5978,7 +5979,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.5.2
+;@Ahk2Exe-SetVersion 12.5.1.9.1
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -6047,8 +6048,8 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.5.2" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
-global g_strCurrentBranch := "prod" ; "prod", "beta" or "alpha", always lowercase for filename
+global g_strCurrentVersion := "12.5.1.9.1" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
 
@@ -36069,6 +36070,27 @@ class Container
 	;---------------------------------------------------------
 
 	;---------------------------------------------------------
+	ReleaseParentLinks()
+	; call before discarding a container replaced by a new one, or before reloading its items
+	; a container references its items (SA) and each item references its container (AA.oParentMenu): AHK frees objects by counting references,
+	; without this, these circular references keep the discarded container and its items in memory until QAP quits
+	; only the links to parents are removed: items and submenus remain usable if they are still referenced elsewhere
+	;---------------------------------------------------------
+	{
+		for intKey, oItem in this.SA
+		{
+			oItem.AA.oParentMenu := ""
+			oSubMenu := oItem.AA.oSubMenu
+			if (IsObject(oSubMenu) and oSubMenu.AA.oParentMenu = this) ; only submenus created for this container (not shared ones like DOpus Layouts)
+			{
+				oSubMenu.AA.oParentMenu := "" ; before recursing
+				oSubMenu.ReleaseParentLinks() ; RECURSIVE
+			}
+		}
+	}
+	;---------------------------------------------------------
+
+	;---------------------------------------------------------
 	LoadFavoritesFromTable(saMenuItemsTable)
 	; load items in saMenuItemsTable to a simple Container object having no submenu
 	; saMenuItemsTable is an simple-array object of simple array objects saFavorite for each favorite to load
@@ -36348,6 +36370,7 @@ class Container
 	{
 		static s_intIniLineLoadTC := 1
 		
+		this.ReleaseParentLinks() ; free memory of submenus loaded previously
 		this.SA := Object() ; re-init
 		
 		if (blnRoot)
@@ -36416,6 +36439,7 @@ class Container
 	LoadDirectoryOpusFavoritesFromXML(strXmlFile, strNodeXml := "")
 	;-----------------------------------------------------
 	{
+		this.ReleaseParentLinks() ; free memory of submenus loaded previously
 		this.SA := Object() ; re-init
 		
 		if !StrLen(strNodeXml) ; first level only
@@ -36492,6 +36516,7 @@ class Container
 	LoadDirectoryOpusLayoutsFromXML(strNodeXml := "", strLayoutMenuName := "")
 	;-----------------------------------------------------
 	{
+		this.ReleaseParentLinks() ; free memory of submenus loaded previously
 		this.SA := Object() ; re-init
 		
 		if !StrLen(strNodeXml) ; first level only
@@ -36823,6 +36848,12 @@ class Container
 			; presence of this menu would flag to show the group menu instead of launching all items with OpenGroup()
 			oFavoriteGroupCopy.AA.oGroupSubmenu := ""
 		
+		if IsObject(o_FavoriteGroup.AA.oGroupSubMenu) ; free memory of the previous group submenu
+		{
+			o_FavoriteGroup.AA.oGroupSubMenu.SA[1].AA.oSubMenu.ReleaseParentLinks() ; copy of the group's items made by BackupItem(true) for the "Launch all items" item
+			o_FavoriteGroup.AA.oGroupSubMenu.ReleaseParentLinks()
+		}
+		
 		; new menu that will popup instead of launching the group
 		o_FavoriteGroup.AA.oGroupSubMenu := o_FavoriteGroup.AA.oSubMenu.BackupContainer()
 		o_FavoriteGroup.AA.oGroupSubMenu.AA.strMenuPath .= g_strGroupInMenuSuffix
@@ -37010,6 +37041,9 @@ class Container
 			
 			oNewSubMenu.SA.Push(oNewItem) ; add to the current container object
 		}
+		
+		if IsObject(o_FavoriteLiveFolder.AA.oSubMenu) ; free memory of the previous live folder menu
+			o_FavoriteLiveFolder.AA.oSubMenu.ReleaseParentLinks()
 		
 		; attach live folder menu to live folder favorite object
 		o_FavoriteLiveFolder.AA.oSubMenu := oNewSubMenu
