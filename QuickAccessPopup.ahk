@@ -31,10 +31,10 @@ limitations under the License.
 HISTORY
 =======
 
-Version BETA: 12.5.1.9.1 (2026-12-##)
+Version BETA: 12.5.1.9.1 (2026-12-26)
  
 Bug fix
-- fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh")
+- fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh"); thanks to megamorphg for reporting this bug and helping to find the solution
 - fix incomplete default menus when the settings file is in use by another program at first launch
 - only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
  
@@ -44,7 +44,7 @@ Anonymous usage statistics
 Faster popup menu (thanks to Benedict)
 - remove a 50 ms pause when restoring the mouse pointer before showing the menu
 - with Directory Opus, do not show the Windows "app starting" pointer when getting the list of listers or selected files
- 
+
 Version: 12.5.1 (2026-12-22)
  
 Tasks
