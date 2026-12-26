@@ -37,9 +37,12 @@ Bug fix
 - fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh")
 - fix incomplete default menus when the settings file is in use by another program at first launch
 - only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
-
+ 
 Anonymous usage statistics
 - add to the statistics: installation type (Easy Setup or portable), QAP language, Windows version, active file manager (Directory Opus or Total Commander) and if QAP runs with administrator rights
+ 
+Faster popup menu (thanks to Benedict)
+- remove a 50 ms pause when restoring the mouse pointer before showing the menu
  
 Version: 12.5.1 (2026-12-22)
  
@@ -30476,7 +30479,6 @@ SetCursor(blnOnOff, strCursorName := "")
 		; SystemParametersInfo() (with option 0x0057) changes the set of system cursors to the system defaults. 
 		; We are loading a system cursor, so there is no need to destroy it. Also the copies we are creating with CopyImage() are destroyed by SetSystemCursor() itself.
 		DllCall("SystemParametersInfo", "Uint", 0x0057, "Uint", 0, "Uint", 0, "Uint", 0)
-		Sleep, 50
 		
 		s_oWaitCursor := ""
 		s_blnCursorWaitAlreadyOn := false
