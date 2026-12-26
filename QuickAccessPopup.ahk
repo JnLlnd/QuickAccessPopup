@@ -43,6 +43,7 @@ Anonymous usage statistics
  
 Faster popup menu (thanks to Benedict)
 - remove a 50 ms pause when restoring the mouse pointer before showing the menu
+- with Directory Opus, do not show the Windows "app starting" pointer when getting the list of listers or selected files
  
 Version: 12.5.1 (2026-12-22)
  
@@ -30437,6 +30438,30 @@ IsProcessElevated(ProcessID)
 
 
 ;------------------------------------------------------------
+RunNoFeedbackCursor(strCommandLine)
+; run a command without the "app starting" cursor (arrow with hourglass) displayed by Windows with the Run command
+; returns true if the process was launched
+; see https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-startupinfow
+;------------------------------------------------------------
+{
+	intStartupInfoSize := (A_PtrSize = 8 ? 104 : 68)
+	VarSetCapacity(binStartupInfo, intStartupInfoSize, 0)
+	NumPut(intStartupInfoSize, binStartupInfo, 0, "UInt") ; cb
+	NumPut(0x80, binStartupInfo, (A_PtrSize = 8 ? 60 : 44), "UInt") ; dwFlags: STARTF_FORCEOFFFEEDBACK
+	VarSetCapacity(binProcessInfo, (A_PtrSize = 8 ? 24 : 16), 0)
+	
+	if !DllCall("CreateProcessW", "Ptr", 0, "WStr", strCommandLine, "Ptr", 0, "Ptr", 0, "Int", false
+		, "UInt", 0, "Ptr", 0, "Ptr", 0, "Ptr", &binStartupInfo, "Ptr", &binProcessInfo, "Int")
+		return false
+	
+	DllCall("CloseHandle", "Ptr", NumGet(binProcessInfo, 0, "Ptr")) ; hProcess
+	DllCall("CloseHandle", "Ptr", NumGet(binProcessInfo, A_PtrSize, "Ptr")) ; hThread
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 SetCursor(blnOnOff, strCursorName := "")
 ; from Gio in https://autohotkey.com/boards/viewtopic.php?f=5&t=13284
 ; cursors list: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsystemcursor
@@ -34089,7 +34114,12 @@ TODO
 			}
 			
 			if FileExist(this.AA.strDirectoryOpusRtPath) ; for safety only
-				Run, % """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+			{
+				strRunCommand := """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+				; "/info" queries are executed when refreshing menus: do not show the Windows "app starting" cursor
+				if (strCommand <> "/info" or !RunNoFeedbackCursor(strRunCommand))
+					Run, %strRunCommand%
+			}
 		}
 		;-----------------------------------------------------
 		
