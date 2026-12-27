@@ -22163,6 +22163,7 @@ Gui, 2:Add, CheckBox, % "x10 y+10 w560 vf_blnGoogleTasksShowLink gGoogleTasksOpt
 	, % L(o_L["DialogGoogleTasksOptionLink"], o_L["MenuTaskMenuOpenGoogleTasks"])
 Gui, 2:Add, Link, x10 y+10 w560 gGuiGoogleTasksExcluded, % "<a>" . o_L["DialogGoogleTasksExcluded"] . "</a>"
 Gui, 2:Add, Edit, x10 y+15 w560 r7 ReadOnly vf_strGoogleTasksStatus
+Gui, 2:Add, Text, x10 y+10 w560 vf_lblGoogleTasksSyncSaved, % L(o_L["DialogGoogleTasksSyncSaved"], g_strAppNameText)
 
 ; buttons in two rows; Connect and Disconnect are at the same position, only one is visible (see GoogleTasksShowStatus)
 Gui, 2:Font, s10
@@ -22175,8 +22176,8 @@ Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksDisconnect gGoogleTasksDisconnect Hi
 Gui, 2:Add, Button, x10 yp vf_btnGoogleTasksClose g2GuiClose, % o_L["GuiClose"]
 GuiButtonsRowSize("f_btnGoogleTasksSync|f_btnGoogleTasksManage", 160, 30, 12, 560)
 GuiButtonsRowSize("f_btnGoogleTasksCheck|f_btnGoogleTasksConnect|f_btnGoogleTasksDisconnect|f_btnGoogleTasksClose", 0, 20, 2, 560)
-GuiControlGet, intGoogleTasksStatusPos, 2:Pos, f_strGoogleTasksStatus
-intGoogleTasksButtonsY := GuiButtonsRowPlace("f_btnGoogleTasksSync|f_btnGoogleTasksManage", intGoogleTasksStatusPosY + intGoogleTasksStatusPosH + 15, 580)
+GuiControlGet, intGoogleTasksSavedPos, 2:Pos, f_lblGoogleTasksSyncSaved
+intGoogleTasksButtonsY := GuiButtonsRowPlace("f_btnGoogleTasksSync|f_btnGoogleTasksManage", intGoogleTasksSavedPosY + intGoogleTasksSavedPosH + 10, 580)
 GuiButtonsRowPlace("f_btnGoogleTasksCheck|f_btnGoogleTasksConnect|f_btnGoogleTasksClose", intGoogleTasksButtonsY, 580)
 GuiButtonsRowPlace("f_btnGoogleTasksCheck|f_btnGoogleTasksDisconnect|f_btnGoogleTasksClose", intGoogleTasksButtonsY, 580)
 

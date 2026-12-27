@@ -321,6 +321,7 @@ this["DialogGoogleTasksSyncOtherAccountPrompt"] := "Forget the links with the pr
 this["DialogGoogleTasksSyncProgress"] := "Synchronizing (~1~/~2~)..."
 this["DialogGoogleTasksSyncResult"] := "Tasks added to Google Tasks: ~1~, updated: ~2~, unchanged: ~3~."
 this["DialogGoogleTasksSyncResultFrom"] := "Google tasks imported in ~1~: ~2~, tasks updated from Google Tasks: ~3~, removed: ~4~, deleted in Google Tasks but kept because they have items: ~5~."
+this["DialogGoogleTasksSyncSaved"] := "Changes made by the synchronization are saved immediately in ~1~ and in Google Tasks."
 this["DialogGoogleTasksSyncSaveFirst"] := "Please, save or cancel your changes in the Customize window before synchronizing your tasks."
 this["DialogGoogleTasksSyncStopped"] := "The synchronization was interrupted."
 this["DialogGoogleTasksSyncToConfirm"] := "There are many tasks to synchronize with Google Tasks. Please, open ""Sync Google Tasks"" in the Tools menu and click ""Sync now""."
