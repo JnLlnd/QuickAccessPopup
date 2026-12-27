@@ -23222,7 +23222,7 @@ GoogleMerge(oSync, saStates, ByRef strResult)
 		if oSync.items.Exists("" . oGoogle.parent) ; put a subtask in the menu of its parent task
 			oParentMenu := oSync.items.Item(oGoogle.parent).AA.oSubMenu
 		else
-			oParentMenu := GoogleImportMenu()
+			oParentMenu := GoogleImportMenu(oSync.lists.Item(oGoogle.list))
 		oItem := GoogleImportTask(oGoogle, oParentMenu, oSync)
 		oSync.items.Item(oGoogle.id) := oItem
 
@@ -23550,15 +23550,38 @@ GoogleRestoreParentMenus(oMenu)
 
 
 ;------------------------------------------------------------
-GoogleImportMenu()
-; return the "Google Tasks" submenu of the Main menu, create it if it does not exist; imported tasks can then be moved to other menus
+GoogleImportMenu(strListTitle)
+; return the submenu of a Google list, in the "Google Tasks" submenu of the Main menu; create these menus if they do not exist
+; imported tasks can then be moved to other menus
 ;------------------------------------------------------------
 {
-	strName := "Google Tasks"
-	for intKey, oItem in o_MainMenu.SA
-		if (oItem.AA.strFavoriteType = "Menu" and oItem.AA.strFavoriteName = strName)
-			return oItem.AA.oSubMenu
-	return GoogleAddMenu(["Menu", GoogleUniqueName(strName, o_MainMenu)], o_MainMenu).AA.oSubMenu
+	oMenu := GoogleSubMenu("Google Tasks", o_MainMenu)
+	strName := GoogleTaskName(strListTitle)
+	return (StrLen(strName) ? GoogleSubMenu(strName, oMenu) : oMenu)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+GoogleSubMenu(strName, oParentMenu)
+; return the submenu having this name in the parent menu, create it if it does not exist
+; if the name is used by another type of favorite (a task, for example), use the same name with a suffix
+;------------------------------------------------------------
+{
+	Loop
+	{
+		blnUsed := false
+		for intKey, oItem in oParentMenu.SA
+			if !oItem.IsSeparator() and ("k" . oItem.AA.strFavoriteName = "k" . strName)
+			{
+				if (oItem.AA.strFavoriteType = "Menu")
+					return oItem.AA.oSubMenu
+				blnUsed := true
+			}
+		if !(blnUsed)
+			return GoogleAddMenu(["Menu", strName], oParentMenu).AA.oSubMenu
+		strName := AddUniqueSuffix(strName)
+	}
 }
 ;------------------------------------------------------------
 
