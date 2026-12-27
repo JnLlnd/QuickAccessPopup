@@ -24414,9 +24414,17 @@ NavigateTreeview(strWinId, strLocation)
 		{
 			blnWritten := DllCall("WriteProcessMemory", "Ptr", ptrProcess, "Ptr", ptrRemote, "Ptr", ptrItemIdList, "UPtr", intSize, "Ptr", 0, "Int")
 			if (blnWritten)
-				blnProcessed := DllCall("SendMessageTimeoutW", "Ptr", strWinId, "UInt", 0x467, "Ptr", false, "Ptr", ptrRemote
-					, "UInt", 0x2, "UInt", 5000, "Ptr*", intResult, "Ptr") ; BFFM_SETSELECTIONW, false for PIDL, SMTO_ABORTIFHUNG
-			if (blnProcessed or !blnWritten) ; if timed out, do not free memory because the dialog box could still read it later
+				blnProcessed := SendTreeviewSelection(strWinId, ptrRemote)
+			blnCanFree := (blnProcessed or !blnWritten)
+			if (blnProcessed)
+			{
+				; the tree continues to load its folders after the selection, moving the selected folder out of view;
+				; select it again when the tree is loaded to scroll to this folder (TVM_ENSUREVISIBLE would require an item handle that
+				; could be truncated when QAP 32-bit gets it from a 64-bit application)
+				WaitTreeviewLoaded(strWinId)
+				blnCanFree := SendTreeviewSelection(strWinId, ptrRemote)
+			}
+			if (blnCanFree) ; if timed out, do not free memory because the dialog box could still read it later
 				DllCall("VirtualFreeEx", "Ptr", ptrProcess, "Ptr", ptrRemote, "UPtr", 0, "UInt", 0x8000) ; MEM_RELEASE
 		}
 		DllCall("CloseHandle", "Ptr", ptrProcess)
@@ -24424,6 +24432,40 @@ NavigateTreeview(strWinId, strLocation)
 	DllCall("ole32\CoTaskMemFree", "Ptr", ptrItemIdList)
 	
 	return (blnProcessed ? true : false)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+SendTreeviewSelection(strWinId, ptrRemoteItemIdList)
+; ptrRemoteItemIdList must be an address in the process owning the dialog box; returns false if the message timed out
+;------------------------------------------------------------
+{
+	return DllCall("SendMessageTimeoutW", "Ptr", strWinId, "UInt", 0x467, "Ptr", false, "Ptr", ptrRemoteItemIdList
+		, "UInt", 0x2, "UInt", 5000, "Ptr*", intResult, "Ptr") ; BFFM_SETSELECTIONW, false for PIDL, SMTO_ABORTIFHUNG
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+WaitTreeviewLoaded(strWinId)
+; wait until the number of items in the tree is stable during 200 ms (maximum 2 seconds)
+;------------------------------------------------------------
+{
+	intPreviousCount := -1
+	intStable := 0
+	Loop, 20
+	{
+		Sleep, 100
+		SendMessage, 0x1105, 0, 0, SysTreeView321, ahk_id %strWinId%, , , , 1000 ; TVM_GETCOUNT
+		intCount := ErrorLevel
+		if (intCount = "FAIL") ; dialog box closed or not responding
+			return
+		intStable := (intCount = intPreviousCount ? intStable + 1 : 0)
+		if (intStable = 2)
+			return
+		intPreviousCount := intCount
+	}
 }
 ;------------------------------------------------------------
 
