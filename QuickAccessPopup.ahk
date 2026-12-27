@@ -31,6 +31,27 @@ limitations under the License.
 HISTORY
 =======
 
+Version: 12.5.2 (2026-12-27)
+ 
+Memory leak fixed (update recommended)
+- fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh"); thanks to megamorphg for reporting this bug and helping to find the solution
+ 
+Various improvements
+- "Browse For Folder" dialog boxes:
+  - select the folder or special folder chosen in the QAP menu in the tree of "Browse For Folder" dialog boxes, and scroll to this folder (these dialog boxes were not supported before); QAP does not press OK, you do it after checking the selection
+  - as for other dialog boxes, this requires the option to change folders in dialog boxes
+- Faster popup menu:
+  - remove an unnecessary pause when restoring the mouse pointer before showing the menu
+  - with Directory Opus, the mouse pointer does not show the Windows "busy" circle anymore when QAP gets the list of open listers or the selected files
+- thanks to Benedict for these two improvements
+ 
+Anonymous usage statistics
+- add to the statistics: installation type (Easy Setup or portable), QAP language, Windows version, active file manager (Directory Opus or Total Commander) and if QAP runs with administrator rights
+- only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
+ 
+Bug fixes
+- fix incomplete default menus when the settings file is in use by another program at first launch
+
 Version BETA: 12.5.1.9.2 (2026-12-27)
  
 "Browse For Folder" dialog boxes (thanks to Benedict)
@@ -47,9 +68,10 @@ Bug fix
 Anonymous usage statistics
 - add to the statistics: installation type (Easy Setup or portable), QAP language, Windows version, active file manager (Directory Opus or Total Commander) and if QAP runs with administrator rights
  
-Faster popup menu (thanks to Benedict)
+Faster popup menu
 - remove a 50 ms pause when restoring the mouse pointer before showing the menu
 - with Directory Opus, do not show the Windows "app starting" pointer when getting the list of listers or selected files
+- thanks to Benedict
 
 Version: 12.5.1 (2026-12-22)
  
@@ -5989,7 +6011,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.5.1.9.2
+;@Ahk2Exe-SetVersion 12.5.2
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -6058,8 +6080,8 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.5.1.9.2" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
-global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
+global g_strCurrentVersion := "12.5.2" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentBranch := "prod" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
 
