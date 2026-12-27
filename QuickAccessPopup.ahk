@@ -31,6 +31,50 @@ limitations under the License.
 HISTORY
 =======
 
+Version: 12.5.2.9.1 (2026-12-##)
+
+Version: 12.5.2 (2026-12-27)
+ 
+Memory leak fixed (update recommended)
+- fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh"); thanks to megamorphg for reporting this bug and helping to find the solution
+ 
+Various improvements
+- "Browse For Folder" dialog boxes:
+  - select the folder or special folder chosen in the QAP menu in the tree of "Browse For Folder" dialog boxes, and scroll to this folder (these dialog boxes were not supported before); QAP does not press OK, you do it after checking the selection
+  - as for other dialog boxes, this requires the option to change folders in dialog boxes
+- Faster popup menu:
+  - remove an unnecessary pause when restoring the mouse pointer before showing the menu
+  - with Directory Opus, the mouse pointer does not show the Windows "busy" circle anymore when QAP gets the list of open listers or the selected files
+- thanks to Benedict for these two improvements
+ 
+Anonymous usage statistics
+- add to the statistics: installation type (Easy Setup or portable), QAP language, Windows version, active file manager (Directory Opus or Total Commander) and if QAP runs with administrator rights
+- only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
+ 
+Bug fixes
+- fix incomplete default menus when the settings file is in use by another program at first launch
+
+Version BETA: 12.5.1.9.2 (2026-12-27)
+ 
+"Browse For Folder" dialog boxes (thanks to Benedict)
+- select the folder or special folder chosen in the QAP menu in the tree of "Browse For Folder" dialog boxes (these dialog boxes were not supported before); QAP does not press OK, you do it after checking the selection
+- as for other dialog boxes, this requires the option to change folders in dialog boxes
+
+Version BETA: 12.5.1.9.1 (2026-12-26)
+ 
+Bug fix
+- fix a memory leak when refreshing the menu: the previous content of Live Folders, groups displayed as a submenu and Total Commander or Directory Opus submenus was not released from memory (especially with the option "Enable Scheduled QAP Menu Refresh"); thanks to megamorphg for reporting this bug and helping to find the solution
+- fix incomplete default menus when the settings file is in use by another program at first launch
+- only when the settings file cannot be written (read-only, etc.) or is in use by another program, send anonymous usage statistics every hour instead of every week
+ 
+Anonymous usage statistics
+- add to the statistics: installation type (Easy Setup or portable), QAP language, Windows version, active file manager (Directory Opus or Total Commander) and if QAP runs with administrator rights
+ 
+Faster popup menu
+- remove a 50 ms pause when restoring the mouse pointer before showing the menu
+- with Directory Opus, do not show the Windows "app starting" pointer when getting the list of listers or selected files
+- thanks to Benedict
+
 Version: 12.5.1 (2026-12-22)
  
 Tasks
@@ -5969,7 +6013,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.5.1
+;@Ahk2Exe-SetVersion 12.5.2.9.1
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -6039,8 +6083,8 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.5.1" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
-global g_strCurrentBranch := "prod" ; "prod", "beta" or "alpha", always lowercase for filename
+global g_strCurrentVersion := "12.5.2.9.1" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
 
@@ -6450,13 +6494,15 @@ IniWrite, %g_strCurrentVersion%, % o_Settings.strIniFile, Global, % "LastVersion
 IniWrite, % (g_blnPortableMode ? "Portable" : "Easy Setup"), % o_Settings.strIniFile, Global, Installation
 
 ; installation date for usage statistics, written once (when upgrading from a version without InstallDate, the real installation date is unknown)
-if !StrLen(o_Settings.ReadIniValue("InstallDate", " "))
+; (if the settings file is in use, a missing InstallDate would replace the real one; try again at next startup)
+if IniFileReadable(o_Settings.strIniFile) and !StrLen(o_Settings.ReadIniValue("InstallDate", " "))
 {
-	IniWrite, %A_Now%, % o_Settings.strIniFile, Global, InstallDate
-	IniWrite, % (intStartups > 1 ? 1 : 0), % o_Settings.strIniFile, Global, InstallDateFromUpgrade
+	IniWriteWithRetry(A_Now, o_Settings.strIniFile, "Global", "InstallDate")
+	IniWriteWithRetry((intStartups > 1 ? 1 : 0), o_Settings.strIniFile, "Global", "InstallDateFromUpgrade")
 }
 
 ; usage statistics: first check 2 minutes after startup, then every hour (see UsageStatsCheck)
+global g_strUsageStatsLastSent := "" ; date-time of the last successful send in this session (in case LastStatsSent cannot be written in the settings file)
 SetTimer, UsageStatsCheck, -120000
 
 ; menu auto refresh settings
@@ -8168,6 +8214,23 @@ IniWriteWithRetry(strValue, strIniFile, strSection, strKey)
 	Loop, % g_intIniFileRetries
 	{
 		IniWrite, %strValue%, %strIniFile%, %strSection%, %strKey%
+		if !(ErrorLevel)
+			return true
+		Sleep, % g_intIniFileRetryDelay
+	}
+	return false
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+IniFileReadable(strIniFile)
+; return true if the ini file can be read, retry if the file is in use by another program; IniRead returns the default value if a key is missing or if the file is in use
+;------------------------------------------------------------
+{
+	Loop, % g_intIniFileRetries
+	{
+		FileRead, strContent, %strIniFile%
 		if !(ErrorLevel)
 			return true
 		Sleep, % g_intIniFileRetryDelay
@@ -26865,7 +26928,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	Diag(A_ThisFunc, "blnAlwaysLaunchURLs", o_Settings.Execution.blnAlwaysLaunchURLs.IniValue)
 	
 	blnCanNavigate := WindowIsExplorer(g_strTargetClass) or WindowIsConsole(g_strTargetClass)
-		or (o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId)
+		or (o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId)
 			and (!StrLen(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog) or !MeetConditions(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog, g_strTargetWinId)))
 		or (o_FileManagers.P_intActiveFileManager = 2 and WindowIsDirectoryOpus(g_strTargetClass))
 		or (o_FileManagers.P_intActiveFileManager = 3 and WindowIsTotalCommander(g_strTargetClass))
@@ -26898,7 +26961,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 			blnCanNavigate := true
 	
 	; check if we will show the "change folder alert" before opening the selected favorite, if the favorite is a folder
-	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId))
+	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId))
 	{
 		blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
 		g_blnShowChangeFolderInDialogAlert := !(blnChangeFolderInDialogAlertRead)
@@ -26967,13 +27030,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 		return o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue
 	}
 
-	if WindowIsTreeview(g_strTargetWinId)
-	{
-		Diag(A_ThisFunc, "return-4 (treeview)", false)
-		return false
-	}
-	
-	if WindowIsDialog(g_strTargetClass, g_strTargetWinId) ; known issue: this code is not executed when blnExclusionMouseListWhitelist=1 (Approved) - bug never reported.
+	if WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId) ; known issue: this code is not executed when blnExclusionMouseListWhitelist=1 (Approved) - bug never reported.
 		and StrLen(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog)
 		and MeetConditions(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog, g_strTargetWinId)
 	; code executed only for keyboard trigger (for mouse trigger, it was processed above)
@@ -27201,22 +27258,106 @@ DialogHasRequiredControls(strWinId)
 
 
 ;------------------------------------------------------------
+WindowIsDialogOrTreeview(strClass, strWinId)
+;------------------------------------------------------------
+{
+	return WindowIsDialog(strClass, strWinId) or WindowIsTreeview(strWinId)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 WindowIsTreeview(strWinId)
-; Disable popup menu in folder select dialog boxes (like those displayed by FileSelectFolder)
-; because their Edit1 control does not react as expected in NavigateDialog.
-; Signature: contains both SysTreeView321 and SHBrowseForFolder controls (tested on Win7 and Win10)
+; folder select dialog boxes "Browse For Folder" (like those displayed by FileSelectFolder)
+; their Edit1 control (if any) does not react as expected when navigating in dialog boxes, see NavigateTreeview
+; Signature: contains both SysTreeView321 and SHBrowseForFolder controls (tested on Win7, Win10 and Win11)
 ; but NOT 100% sure this is a unique signature...
 ;------------------------------------------------------------
 {
-	WinGet, strControlsList, ControlList, ahk_id %strWinId%
-	blnIsTreeView := InStr(strControlsList, "SysTreeView321") and InStr(strControlsList, "SHBrowseForFolder")
-	if (blnIsTreeView)
-	{
-		TrayTip, % o_L["WindowIsTreeviewTitle"], % o_L["WindowIsTreeviewText"], , 18 ; 2 warning icon + 16 no sound
-		Sleep, 20 ; tip from Lexikos for Windows 10 "Just sleep for any amount of time after each call to TrayTip" (http://ahkscript.org/boards/viewtopic.php?p=50389&sid=29b33964c05f6a937794f88b6ac924c0#p50389)
-	}
+	WinGetClass, strClass, ahk_id %strWinId%
+	if (strClass <> "#32770")
+		return false
 	
-	return blnIsTreeView
+	WinGet, strControlsList, ControlList, ahk_id %strWinId%
+	return InStr(strControlsList, "SysTreeView321") and InStr(strControlsList, "SHBrowseForFolder")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NavigateTreeview(strWinId, strLocation)
+; select strLocation (path or "shell:" location) in the tree of a "Browse For Folder" dialog box, without closing the dialog box
+; the location is sent as an item ID list (PIDL), that must be copied in the memory of the process owning the dialog box
+; returns true if the message was processed by the dialog box
+; see https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shbrowseforfolderw
+;------------------------------------------------------------
+{
+	if DllCall("shell32\SHParseDisplayName", "WStr", strLocation, "Ptr", 0, "Ptr*", ptrItemIdList, "UInt", 0, "Ptr", 0, "Int") ; not S_OK
+		return false
+	intSize := DllCall("shell32\ILGetSize", "Ptr", ptrItemIdList, "UInt")
+	
+	blnProcessed := false
+	WinGet, intPid, PID, ahk_id %strWinId%
+	ptrProcess := DllCall("OpenProcess", "UInt", 0x28, "Int", false, "UInt", intPid, "Ptr") ; PROCESS_VM_OPERATION | PROCESS_VM_WRITE
+	if (ptrProcess) ; else access is denied, for example if the application runs as administrator and QAP does not
+	{
+		ptrRemote := DllCall("VirtualAllocEx", "Ptr", ptrProcess, "Ptr", 0, "UPtr", intSize, "UInt", 0x3000, "UInt", 0x04, "Ptr") ; MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE
+		if (ptrRemote)
+		{
+			blnWritten := DllCall("WriteProcessMemory", "Ptr", ptrProcess, "Ptr", ptrRemote, "Ptr", ptrItemIdList, "UPtr", intSize, "Ptr", 0, "Int")
+			if (blnWritten)
+				blnProcessed := SendTreeviewSelection(strWinId, ptrRemote)
+			blnCanFree := (blnProcessed or !blnWritten)
+			if (blnProcessed)
+			{
+				; the tree continues to load its folders after the selection, moving the selected folder out of view;
+				; select it again when the tree is loaded to scroll to this folder (TVM_ENSUREVISIBLE would require an item handle that
+				; could be truncated when QAP 32-bit gets it from a 64-bit application)
+				WaitTreeviewLoaded(strWinId)
+				blnCanFree := SendTreeviewSelection(strWinId, ptrRemote)
+			}
+			if (blnCanFree) ; if timed out, do not free memory because the dialog box could still read it later
+				DllCall("VirtualFreeEx", "Ptr", ptrProcess, "Ptr", ptrRemote, "UPtr", 0, "UInt", 0x8000) ; MEM_RELEASE
+		}
+		DllCall("CloseHandle", "Ptr", ptrProcess)
+	}
+	DllCall("ole32\CoTaskMemFree", "Ptr", ptrItemIdList)
+	
+	return (blnProcessed ? true : false)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+SendTreeviewSelection(strWinId, ptrRemoteItemIdList)
+; ptrRemoteItemIdList must be an address in the process owning the dialog box; returns false if the message timed out
+;------------------------------------------------------------
+{
+	return DllCall("SendMessageTimeoutW", "Ptr", strWinId, "UInt", 0x467, "Ptr", false, "Ptr", ptrRemoteItemIdList
+		, "UInt", 0x2, "UInt", 5000, "Ptr*", intResult, "Ptr") ; BFFM_SETSELECTIONW, false for PIDL, SMTO_ABORTIFHUNG
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+WaitTreeviewLoaded(strWinId)
+; wait until the number of items in the tree is stable during 200 ms (maximum 2 seconds)
+;------------------------------------------------------------
+{
+	intPreviousCount := -1
+	intStable := 0
+	Loop, 20
+	{
+		Sleep, 100
+		SendMessage, 0x1105, 0, 0, SysTreeView321, ahk_id %strWinId%, , , , 1000 ; TVM_GETCOUNT
+		intCount := ErrorLevel
+		if (intCount = "FAIL") ; dialog box closed or not responding
+			return
+		intStable := (intCount = intPreviousCount ? intStable + 1 : 0)
+		if (intStable = 2)
+			return
+		intPreviousCount := intCount
+	}
 }
 ;------------------------------------------------------------
 
@@ -27530,7 +27671,7 @@ if (g_blnAlternativeMenu and g_blnManageTasksOpen) ; Alternative menu features w
 ; always navigate
 if (o_Settings.FileManagers.blnAlwaysNavigate.IniValue and !(g_blnAlternativeMenu)
 	and InStrFavoriteType("Folder|Special|FTP", o_ThisFavorite.AA.strFavoriteType)
-	and !WindowIsDialog(g_strTargetClass, g_strTargetWinId)
+	and !WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId)
 	and !WindowIsConsole(g_strTargetClass))
 {
 	; GetTargetWinIdAndClass(ByRef strThisId, ByRef strThisClass, blnActivate := false, blnExcludeDialogBox := false, blnIncludeBrowsers := false)
@@ -27804,7 +27945,7 @@ GetSpecialFolderLocation(ByRef strHotkeyTypeDetected, ByRef strTargetName, aaIte
 	
 	if (strTargetName = "Explorer")
 		strUse := aaSpecialFolder.strUse4NavigateExplorer
-	else if (strTargetName = "Dialog")
+	else if (strTargetName = "Dialog" or strTargetName = "Treeview")
 		strUse := aaSpecialFolder.strUse4Dialog
 	else if (strTargetName = "Console")
 		strUse := aaSpecialFolder.strUse4Console
@@ -28709,7 +28850,12 @@ SetTimer, UsageStatsCheck, 3600000 ; check again every hour (replaces the one-ti
 if !(o_Settings.Launch.blnSendUsageStats.IniValue)
 	return
 
+if !IniFileReadable(o_Settings.strIniFile) ; if the settings file is in use, a missing LastStatsSent would be taken for "never sent"; try again at next check
+	return
+
 strUsageStatsLastSent := o_Settings.ReadIniValue("LastStatsSent", " ")
+if (g_strUsageStatsLastSent > strUsageStatsLastSent) ; last send in this session is more recent if LastStatsSent could not be written (settings file read-only, etc.)
+	strUsageStatsLastSent := g_strUsageStatsLastSent
 intUsageStatsDaysSinceLast := "" ; empty if stats were never sent
 if StrLen(strUsageStatsLastSent)
 {
@@ -28721,7 +28867,10 @@ if StrLen(strUsageStatsLastSent)
 
 strUsageStatsResponse := UsageStatsSendRequest("https://www.quickaccesspopup.com/latest/qap-stats.php?" . GetUsageStatsQuery(intUsageStatsDaysSinceLast))
 if InStr(strUsageStatsResponse, "[[OK]]") ; else try again at next check
-	IniWrite, %A_Now%, % o_Settings.strIniFile, Global, LastStatsSent
+{
+	g_strUsageStatsLastSent := A_Now ; remembered for this session in case the settings file cannot be written
+	IniWriteWithRetry(g_strUsageStatsLastSent, o_Settings.strIniFile, "Global", "LastStatsSent")
+}
 
 strUsageStatsLastSent := ""
 intUsageStatsDaysSinceLast := ""
@@ -28798,6 +28947,10 @@ GetUsageStatsQuery(intDaysSinceLast)
 		+ (o_Settings.MenuPopup.blnAlternativeMenuShowNotification.IniValue ? 16384 : 0)
 		+ (o_Settings.LaunchAdvanced.blnRefreshWindowsAppsListAtStartup.IniValue ? 32768 : 0)
 		+ ((o_Settings.Database.intUsageDbIntervalSeconds.IniValue > 0 and !g_blnUsageDbEnabled) ? 65536 : 0) ; usage DB enabled but not working
+		+ (g_blnPortableMode ? 131072 : 0) ; this bit and the next ones added in stats format version 2
+		+ (o_FileManagers.P_intActiveFileManager = 2 ? 262144 : 0) ; Directory Opus
+		+ (o_FileManagers.P_intActiveFileManager = 3 ? 524288 : 0) ; Total Commander
+		+ (A_IsAdmin ? 1048576 : 0) ; QAP running with administrator rights (for any reason)
 
 	strInstallDate := o_Settings.ReadIniValue("InstallDate", " ")
 	intInstallDays := ""
@@ -28809,8 +28962,10 @@ GetUsageStatsQuery(intDaysSinceLast)
 
 	SysGet, intMonitors, MonitorCount
 
-	return "sv=1" ; stats format version
+	return "sv=2" ; stats format version (2: lng, os and option bits 131072 and up added)
 		. "&v=" . g_strCurrentVersion
+		. "&lng=" . o_Settings.Launch.strLanguageCode.IniValue
+		. "&os=" . A_OSVersion ; for example 10.0.26100 (build 22000 and up is Windows 11)
 		. "&sdays=" . intDaysSinceLast
 		. "&age=" . intInstallDays
 		. "&agu=" . o_Settings.ReadIniValue("InstallDateFromUpgrade", " ")
@@ -31125,7 +31280,7 @@ if (A_ThisLabel = "GuiQuickLaunchEvents" or A_ThisLabel = "QuickLaunchEnter")
 				and (WindowIsExplorer(g_strTargetClass)
 					or (WindowIsDirectoryOpus(g_strTargetClass) and o_FileManagers.P_intActiveFileManager = 2)
 					or (WindowIsTotalCommander(g_strTargetClass) and o_FileManagers.P_intActiveFileManager = 3)
-					or (WindowIsDialog(g_strTargetClass, g_strTargetWinId) and !blnExcludeDialogBox)))
+					or (WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId) and !blnExcludeDialogBox)))
 				? "Navigate" : "Launch")
 					
 			Gosub, OpenFavoriteFromQuickLaunch
@@ -33259,6 +33414,30 @@ IsProcessElevated(ProcessID)
 
 
 ;------------------------------------------------------------
+RunNoFeedbackCursor(strCommandLine)
+; run a command without the "app starting" cursor (arrow with hourglass) displayed by Windows with the Run command
+; returns true if the process was launched
+; see https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-startupinfow
+;------------------------------------------------------------
+{
+	intStartupInfoSize := (A_PtrSize = 8 ? 104 : 68)
+	VarSetCapacity(binStartupInfo, intStartupInfoSize, 0)
+	NumPut(intStartupInfoSize, binStartupInfo, 0, "UInt") ; cb
+	NumPut(0x80, binStartupInfo, (A_PtrSize = 8 ? 60 : 44), "UInt") ; dwFlags: STARTF_FORCEOFFFEEDBACK
+	VarSetCapacity(binProcessInfo, (A_PtrSize = 8 ? 24 : 16), 0)
+	
+	if !DllCall("CreateProcessW", "Ptr", 0, "WStr", strCommandLine, "Ptr", 0, "Ptr", 0, "Int", false
+		, "UInt", 0, "Ptr", 0, "Ptr", 0, "Ptr", &binStartupInfo, "Ptr", &binProcessInfo, "Int")
+		return false
+	
+	DllCall("CloseHandle", "Ptr", NumGet(binProcessInfo, 0, "Ptr")) ; hProcess
+	DllCall("CloseHandle", "Ptr", NumGet(binProcessInfo, A_PtrSize, "Ptr")) ; hThread
+	return true
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 SetCursor(blnOnOff, strCursorName := "")
 ; from Gio in https://autohotkey.com/boards/viewtopic.php?f=5&t=13284
 ; cursors list: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsystemcursor
@@ -33301,7 +33480,6 @@ SetCursor(blnOnOff, strCursorName := "")
 		; SystemParametersInfo() (with option 0x0057) changes the set of system cursors to the system defaults. 
 		; We are loading a system cursor, so there is no need to destroy it. Also the copies we are creating with CopyImage() are destroyed by SetSystemCursor() itself.
 		DllCall("SystemParametersInfo", "Uint", 0x0057, "Uint", 0, "Uint", 0, "Uint", 0)
-		Sleep, 50
 		
 		s_oWaitCursor := ""
 		s_blnCursorWaitAlreadyOn := false
@@ -36912,7 +37090,12 @@ TODO
 			}
 			
 			if FileExist(this.AA.strDirectoryOpusRtPath) ; for safety only
-				Run, % """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+			{
+				strRunCommand := """" . this.AA.strDirectoryOpusRtPath . """ " . strCommand . " """ . strLocation . """" . strParam
+				; "/info" queries are executed when refreshing menus: do not show the Windows "app starting" cursor
+				if (strCommand <> "/info" or !RunNoFeedbackCursor(strRunCommand))
+					Run, %strRunCommand%
+			}
 		}
 		;-----------------------------------------------------
 		
@@ -38899,6 +39082,27 @@ class Container
 	;---------------------------------------------------------
 
 	;---------------------------------------------------------
+	ReleaseParentLinks()
+	; call before discarding a container replaced by a new one, or before reloading its items
+	; a container references its items (SA) and each item references its container (AA.oParentMenu): AHK frees objects by counting references,
+	; without this, these circular references keep the discarded container and its items in memory until QAP quits
+	; only the links to parents are removed: items and submenus remain usable if they are still referenced elsewhere
+	;---------------------------------------------------------
+	{
+		for intKey, oItem in this.SA
+		{
+			oItem.AA.oParentMenu := ""
+			oSubMenu := oItem.AA.oSubMenu
+			if (IsObject(oSubMenu) and oSubMenu.AA.oParentMenu = this) ; only submenus created for this container (not shared ones like DOpus Layouts)
+			{
+				oSubMenu.AA.oParentMenu := "" ; before recursing
+				oSubMenu.ReleaseParentLinks() ; RECURSIVE
+			}
+		}
+	}
+	;---------------------------------------------------------
+
+	;---------------------------------------------------------
 	LoadFavoritesFromTable(saMenuItemsTable)
 	; load items in saMenuItemsTable to a simple Container object having no submenu
 	; saMenuItemsTable is an simple-array object of simple array objects saFavorite for each favorite to load
@@ -39178,6 +39382,7 @@ class Container
 	{
 		static s_intIniLineLoadTC := 1
 		
+		this.ReleaseParentLinks() ; free memory of submenus loaded previously
 		this.SA := Object() ; re-init
 		
 		if (blnRoot)
@@ -39246,6 +39451,7 @@ class Container
 	LoadDirectoryOpusFavoritesFromXML(strXmlFile, strNodeXml := "")
 	;-----------------------------------------------------
 	{
+		this.ReleaseParentLinks() ; free memory of submenus loaded previously
 		this.SA := Object() ; re-init
 		
 		if !StrLen(strNodeXml) ; first level only
@@ -39322,6 +39528,7 @@ class Container
 	LoadDirectoryOpusLayoutsFromXML(strNodeXml := "", strLayoutMenuName := "")
 	;-----------------------------------------------------
 	{
+		this.ReleaseParentLinks() ; free memory of submenus loaded previously
 		this.SA := Object() ; re-init
 		
 		if !StrLen(strNodeXml) ; first level only
@@ -39653,6 +39860,12 @@ class Container
 			; presence of this menu would flag to show the group menu instead of launching all items with OpenGroup()
 			oFavoriteGroupCopy.AA.oGroupSubmenu := ""
 		
+		if IsObject(o_FavoriteGroup.AA.oGroupSubMenu) ; free memory of the previous group submenu
+		{
+			o_FavoriteGroup.AA.oGroupSubMenu.SA[1].AA.oSubMenu.ReleaseParentLinks() ; copy of the group's items made by BackupItem(true) for the "Launch all items" item
+			o_FavoriteGroup.AA.oGroupSubMenu.ReleaseParentLinks()
+		}
+		
 		; new menu that will popup instead of launching the group
 		o_FavoriteGroup.AA.oGroupSubMenu := o_FavoriteGroup.AA.oSubMenu.BackupContainer()
 		o_FavoriteGroup.AA.oGroupSubMenu.AA.strMenuPath .= g_strGroupInMenuSuffix
@@ -39840,6 +40053,9 @@ class Container
 			
 			oNewSubMenu.SA.Push(oNewItem) ; add to the current container object
 		}
+		
+		if IsObject(o_FavoriteLiveFolder.AA.oSubMenu) ; free memory of the previous live folder menu
+			o_FavoriteLiveFolder.AA.oSubMenu.ReleaseParentLinks()
 		
 		; attach live folder menu to live folder favorite object
 		o_FavoriteLiveFolder.AA.oSubMenu := oNewSubMenu
@@ -41946,6 +42162,19 @@ class Container
 					if (WinExist("A") <> g_strTargetWinId) ; sometimes initialy active window loses focus, so we'll activate it again
 						WinActivate, ahk_id %g_strTargetWinId%
 				}
+				else if (this.aaTemp.strTargetAppName = "Treeview")
+				{
+					if !NavigateTreeview(g_strTargetWinId, this.aaTemp.strFullLocation)
+					{
+						TrayTip, % o_L["WindowIsTreeviewTitle"], % o_L["WindowIsTreeviewText"], , 18 ; 2 warning icon + 16 no sound
+						Sleep, 20 ; tip from Lexikos for Windows 10 "Just sleep for any amount of time after each call to TrayTip" (http://ahkscript.org/boards/viewtopic.php?p=50389&sid=29b33964c05f6a937794f88b6ac924c0#p50389)
+						return 1 ; error code
+					}
+					
+					if (WinExist("A") <> g_strTargetWinId)
+						WinActivate, ahk_id %g_strTargetWinId%
+					ControlFocus, SysTreeView321, ahk_id %g_strTargetWinId% ; show the selected folder as active, user has to click OK
+				}
 				else ; Unknown
 				{
 					Oops(0, o_L["OopsUnknownTargetAppName"])
@@ -42751,8 +42980,8 @@ class Container
 				this.aaTemp.strTargetAppName := "Console"
 			else if WindowIsDialog(g_strTargetClass, this.aaTemp.strTargetWinId)
 				this.aaTemp.strTargetAppName := "Dialog"
-			; else if WindowIsTreeview(this.aaTemp.strTargetWinId)
-			;	this.aaTemp.strTargetAppName := "Treeview"
+			else if WindowIsTreeview(this.aaTemp.strTargetWinId)
+				this.aaTemp.strTargetAppName := "Treeview"
 			else if WindowIsDirectoryOpus(g_strTargetClass) and (o_FileManagers.P_intActiveFileManager = 2)
 				this.aaTemp.strTargetAppName := "DirectoryOpus"
 			else if WindowIsTotalCommander(g_strTargetClass) and (o_FileManagers.P_intActiveFileManager = 3)
@@ -42784,7 +43013,7 @@ class Container
 				if ((this.aaTemp.strOpenFavoriteLabel = "OpenFavoriteFromGroup" or this.AA.oParentMenu.AA.blnGroupInMenu)
 					and this.AA.oParentMenu.AA.strGroupRestoreWithExplorerOrOther = "Windows Explorer")
 					this.aaTemp.strTargetAppName := "Explorer"
-				else if InStr("Desktop|Dialog|Console|Unknown", this.aaTemp.strTargetAppName) ; these targets cannot launch in a new window
+				else if InStr("Desktop|Dialog|Treeview|Console|Unknown", this.aaTemp.strTargetAppName) ; these targets cannot launch in a new window
 					or (o_FileManagers.P_intActiveFileManager > 1) ; use file managers DirectoryOpus, TotalCommander or QAPconnect
 					if (o_FileManagers.P_intActiveFileManager = 2)
 						this.aaTemp.strTargetAppName := "DirectoryOpus"
