@@ -22128,6 +22128,20 @@ TasksPinnedLocalList()
 
 
 ;------------------------------------------------------------
+GuiGoogleTasksFromQAPFeature:
+; open the Google Tasks dialog box from a QAP menu, refused while the Manage Tasks dialog box is open (it can have pending changes)
+;------------------------------------------------------------
+
+if (g_blnManageTasksOpen)
+	Oops(0, o_L["DialogTasksManageOpen"])
+else
+	Gosub, GuiGoogleTasks
+
+return
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 GuiGoogleTasks:
 ; Google Tasks dialog box: connect QAP to the user's Google account
 ;------------------------------------------------------------
@@ -37711,9 +37725,13 @@ class QAPfeatures
 		this.AddQAPFeatureObject("Settings",				o_L["MenuSettings"],						"", "GuiShowFromQAPFeature",				"3-QAPMenuEditing~7-QAPManagement"
 			, o_L["MenuSettingsDescription"], 0, "iconSettings", "+^c"
 			, "what-should-i-know-about-quick-access-popup-before-starting")
-		this.AddQAPFeatureObject("Tasks",					o_L["DialogTasksManage"],					"", "GuiTasksManageFromQAPFeature",			"3-QAPMenuEditing"
+		this.AddQAPFeatureObject("Tasks",					o_L["DialogTasksManage"],					"", "GuiTasksManageFromQAPFeature",			"1-Featured~3-QAPMenuEditing"
 			, o_L["DialogTasksManageDescription"], 0, "iconTask", ""
 			, "what-are-tasks")
+		if StrLen(g_strGoogleClientId)
+			this.AddQAPFeatureObject("GoogleTasks",			o_L["DialogGoogleTasks"],					"", "GuiGoogleTasksFromQAPFeature",			"1-Featured~3-QAPMenuEditing~6-Utility"
+				, o_L["DialogGoogleTasksDescription"], 0, "iconTask", ""
+				, "tasks-syncing")
 		this.AddQAPFeatureObject("GetWinInfo",				o_L["MenuGetWinInfo"] . g_strEllipse,		"", "GetWinInfo",							"6-Utility"
 			, o_L["MenuGetWinInfoDescription"], 0, "iconAbout", ""
 			, "can-i-block-the-qap-menu-hotkeys-if-they-interfere-with-one-of-my-other-apps")
@@ -37931,12 +37949,12 @@ class QAPfeatures
 			, "from-where-comes-the-content-of-the-recent-folders-menu", "RefreshRecentItemsMenus")
 		this.AddQAPFeatureObject("Popular Folders", o_L["MenuPopularMenusFolders"] . (blnAttached ? "" : g_strEllipse)
 			, (blnAttached ? o_L["MenuPopularMenusFolders"] : "")
-			, "PopularFoldersMenuShortcut", "1-Featured~2-DynamicMenus"
+			, "PopularFoldersMenuShortcut", "2-DynamicMenus"
 			, L(o_L["MenuPopularMenusDescription"], Format("{:U}", o_L["MenuPopularFolders"])), 0, "iconFavorites", ""
 			, "what-is-in-the-works-and-its-frequent-recent-and-current-menus", "RefreshPopularMenus")
 		this.AddQAPFeatureObject("Popular Files", o_L["MenuPopularMenusFiles"] . (blnAttached ? "" : g_strEllipse)
 			, (blnAttached ? o_L["MenuPopularMenusFiles"] : "")
-			, "PopularFilesMenuShortcut", "1-Featured~2-DynamicMenus"
+			, "PopularFilesMenuShortcut", "2-DynamicMenus"
 			, L(o_L["MenuPopularMenusDescription"], Format("{:U}", o_L["MenuPopularFiles"])), 0, "iconFavorites", ""
 			, "what-is-in-the-works-and-its-frequent-recent-and-current-menus", "RefreshPopularMenus")
 		this.AddQAPFeatureObject("Drives", o_L["MenuDrives"] . (blnAttached ? "" : g_strEllipse)
