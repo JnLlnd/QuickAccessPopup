@@ -24030,7 +24030,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 	Diag(A_ThisFunc, "blnAlwaysLaunchURLs", o_Settings.Execution.blnAlwaysLaunchURLs.IniValue)
 	
 	blnCanNavigate := WindowIsExplorer(g_strTargetClass) or WindowIsConsole(g_strTargetClass)
-		or (o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId)
+		or (o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId)
 			and (!StrLen(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog) or !MeetConditions(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog, g_strTargetWinId)))
 		or (o_FileManagers.P_intActiveFileManager = 2 and WindowIsDirectoryOpus(g_strTargetClass))
 		or (o_FileManagers.P_intActiveFileManager = 3 and WindowIsTotalCommander(g_strTargetClass))
@@ -24063,7 +24063,7 @@ CanNavigate(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Express
 			blnCanNavigate := true
 	
 	; check if we will show the "change folder alert" before opening the selected favorite, if the favorite is a folder
-	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialog(g_strTargetClass, g_strTargetWinId))
+	if (!o_Settings.MenuPopup.blnChangeFolderInDialog.IniValue and WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId))
 	{
 		blnChangeFolderInDialogAlertRead := o_Settings.ReadIniValue("ChangeFolderInDialogAlertRead", 0)
 		g_blnShowChangeFolderInDialogAlert := !(blnChangeFolderInDialogAlertRead)
@@ -24132,13 +24132,7 @@ CanLaunch(strMouseOrKeyboard) ; SEE HotkeyIfWin.ahk to use Hotkey, If, Expressio
 		return o_Settings.MenuPopup.blnOpenMenuOnTaskbar.IniValue
 	}
 
-	if WindowIsTreeview(g_strTargetWinId)
-	{
-		Diag(A_ThisFunc, "return-4 (treeview)", false)
-		return false
-	}
-	
-	if WindowIsDialog(g_strTargetClass, g_strTargetWinId) ; known issue: this code is not executed when blnExclusionMouseListWhitelist=1 (Approved) - bug never reported.
+	if WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId) ; known issue: this code is not executed when blnExclusionMouseListWhitelist=1 (Approved) - bug never reported.
 		and StrLen(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog)
 		and MeetConditions(o_Settings.MenuPopup.strExclusionMouseList.strExclusionMouseListDialog, g_strTargetWinId)
 	; code executed only for keyboard trigger (for mouse trigger, it was processed above)
@@ -24366,22 +24360,64 @@ DialogHasRequiredControls(strWinId)
 
 
 ;------------------------------------------------------------
+WindowIsDialogOrTreeview(strClass, strWinId)
+;------------------------------------------------------------
+{
+	return WindowIsDialog(strClass, strWinId) or WindowIsTreeview(strWinId)
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
 WindowIsTreeview(strWinId)
-; Disable popup menu in folder select dialog boxes (like those displayed by FileSelectFolder)
-; because their Edit1 control does not react as expected in NavigateDialog.
-; Signature: contains both SysTreeView321 and SHBrowseForFolder controls (tested on Win7 and Win10)
+; folder select dialog boxes "Browse For Folder" (like those displayed by FileSelectFolder)
+; their Edit1 control (if any) does not react as expected when navigating in dialog boxes, see NavigateTreeview
+; Signature: contains both SysTreeView321 and SHBrowseForFolder controls (tested on Win7, Win10 and Win11)
 ; but NOT 100% sure this is a unique signature...
 ;------------------------------------------------------------
 {
-	WinGet, strControlsList, ControlList, ahk_id %strWinId%
-	blnIsTreeView := InStr(strControlsList, "SysTreeView321") and InStr(strControlsList, "SHBrowseForFolder")
-	if (blnIsTreeView)
-	{
-		TrayTip, % o_L["WindowIsTreeviewTitle"], % o_L["WindowIsTreeviewText"], , 18 ; 2 warning icon + 16 no sound
-		Sleep, 20 ; tip from Lexikos for Windows 10 "Just sleep for any amount of time after each call to TrayTip" (http://ahkscript.org/boards/viewtopic.php?p=50389&sid=29b33964c05f6a937794f88b6ac924c0#p50389)
-	}
+	WinGetClass, strClass, ahk_id %strWinId%
+	if (strClass <> "#32770")
+		return false
 	
-	return blnIsTreeView
+	WinGet, strControlsList, ControlList, ahk_id %strWinId%
+	return InStr(strControlsList, "SysTreeView321") and InStr(strControlsList, "SHBrowseForFolder")
+}
+;------------------------------------------------------------
+
+
+;------------------------------------------------------------
+NavigateTreeview(strWinId, strLocation)
+; select strLocation (path or "shell:" location) in the tree of a "Browse For Folder" dialog box, without closing the dialog box
+; the location is sent as an item ID list (PIDL), that must be copied in the memory of the process owning the dialog box
+; returns true if the message was processed by the dialog box
+; see https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shbrowseforfolderw
+;------------------------------------------------------------
+{
+	if DllCall("shell32\SHParseDisplayName", "WStr", strLocation, "Ptr", 0, "Ptr*", ptrItemIdList, "UInt", 0, "Ptr", 0, "Int") ; not S_OK
+		return false
+	intSize := DllCall("shell32\ILGetSize", "Ptr", ptrItemIdList, "UInt")
+	
+	blnProcessed := false
+	WinGet, intPid, PID, ahk_id %strWinId%
+	ptrProcess := DllCall("OpenProcess", "UInt", 0x28, "Int", false, "UInt", intPid, "Ptr") ; PROCESS_VM_OPERATION | PROCESS_VM_WRITE
+	if (ptrProcess) ; else access is denied, for example if the application runs as administrator and QAP does not
+	{
+		ptrRemote := DllCall("VirtualAllocEx", "Ptr", ptrProcess, "Ptr", 0, "UPtr", intSize, "UInt", 0x3000, "UInt", 0x04, "Ptr") ; MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE
+		if (ptrRemote)
+		{
+			blnWritten := DllCall("WriteProcessMemory", "Ptr", ptrProcess, "Ptr", ptrRemote, "Ptr", ptrItemIdList, "UPtr", intSize, "Ptr", 0, "Int")
+			if (blnWritten)
+				blnProcessed := DllCall("SendMessageTimeoutW", "Ptr", strWinId, "UInt", 0x467, "Ptr", false, "Ptr", ptrRemote
+					, "UInt", 0x2, "UInt", 5000, "Ptr*", intResult, "Ptr") ; BFFM_SETSELECTIONW, false for PIDL, SMTO_ABORTIFHUNG
+			if (blnProcessed or !blnWritten) ; if timed out, do not free memory because the dialog box could still read it later
+				DllCall("VirtualFreeEx", "Ptr", ptrProcess, "Ptr", ptrRemote, "UPtr", 0, "UInt", 0x8000) ; MEM_RELEASE
+		}
+		DllCall("CloseHandle", "Ptr", ptrProcess)
+	}
+	DllCall("ole32\CoTaskMemFree", "Ptr", ptrItemIdList)
+	
+	return (blnProcessed ? true : false)
 }
 ;------------------------------------------------------------
 
@@ -24695,7 +24731,7 @@ if (g_blnAlternativeMenu and g_blnManageTasksOpen) ; Alternative menu features w
 ; always navigate
 if (o_Settings.FileManagers.blnAlwaysNavigate.IniValue and !(g_blnAlternativeMenu)
 	and InStrFavoriteType("Folder|Special|FTP", o_ThisFavorite.AA.strFavoriteType)
-	and !WindowIsDialog(g_strTargetClass, g_strTargetWinId)
+	and !WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId)
 	and !WindowIsConsole(g_strTargetClass))
 {
 	; GetTargetWinIdAndClass(ByRef strThisId, ByRef strThisClass, blnActivate := false, blnExcludeDialogBox := false, blnIncludeBrowsers := false)
@@ -24969,7 +25005,7 @@ GetSpecialFolderLocation(ByRef strHotkeyTypeDetected, ByRef strTargetName, aaIte
 	
 	if (strTargetName = "Explorer")
 		strUse := aaSpecialFolder.strUse4NavigateExplorer
-	else if (strTargetName = "Dialog")
+	else if (strTargetName = "Dialog" or strTargetName = "Treeview")
 		strUse := aaSpecialFolder.strUse4Dialog
 	else if (strTargetName = "Console")
 		strUse := aaSpecialFolder.strUse4Console
@@ -28304,7 +28340,7 @@ if (A_ThisLabel = "GuiQuickLaunchEvents" or A_ThisLabel = "QuickLaunchEnter")
 				and (WindowIsExplorer(g_strTargetClass)
 					or (WindowIsDirectoryOpus(g_strTargetClass) and o_FileManagers.P_intActiveFileManager = 2)
 					or (WindowIsTotalCommander(g_strTargetClass) and o_FileManagers.P_intActiveFileManager = 3)
-					or (WindowIsDialog(g_strTargetClass, g_strTargetWinId) and !blnExcludeDialogBox)))
+					or (WindowIsDialogOrTreeview(g_strTargetClass, g_strTargetWinId) and !blnExcludeDialogBox)))
 				? "Navigate" : "Launch")
 					
 			Gosub, OpenFavoriteFromQuickLaunch
@@ -39178,6 +39214,19 @@ class Container
 					if (WinExist("A") <> g_strTargetWinId) ; sometimes initialy active window loses focus, so we'll activate it again
 						WinActivate, ahk_id %g_strTargetWinId%
 				}
+				else if (this.aaTemp.strTargetAppName = "Treeview")
+				{
+					if !NavigateTreeview(g_strTargetWinId, this.aaTemp.strFullLocation)
+					{
+						TrayTip, % o_L["WindowIsTreeviewTitle"], % o_L["WindowIsTreeviewText"], , 18 ; 2 warning icon + 16 no sound
+						Sleep, 20 ; tip from Lexikos for Windows 10 "Just sleep for any amount of time after each call to TrayTip" (http://ahkscript.org/boards/viewtopic.php?p=50389&sid=29b33964c05f6a937794f88b6ac924c0#p50389)
+						return 1 ; error code
+					}
+					
+					if (WinExist("A") <> g_strTargetWinId)
+						WinActivate, ahk_id %g_strTargetWinId%
+					ControlFocus, SysTreeView321, ahk_id %g_strTargetWinId% ; show the selected folder as active, user has to click OK
+				}
 				else ; Unknown
 				{
 					Oops(0, o_L["OopsUnknownTargetAppName"])
@@ -39983,8 +40032,8 @@ class Container
 				this.aaTemp.strTargetAppName := "Console"
 			else if WindowIsDialog(g_strTargetClass, this.aaTemp.strTargetWinId)
 				this.aaTemp.strTargetAppName := "Dialog"
-			; else if WindowIsTreeview(this.aaTemp.strTargetWinId)
-			;	this.aaTemp.strTargetAppName := "Treeview"
+			else if WindowIsTreeview(this.aaTemp.strTargetWinId)
+				this.aaTemp.strTargetAppName := "Treeview"
 			else if WindowIsDirectoryOpus(g_strTargetClass) and (o_FileManagers.P_intActiveFileManager = 2)
 				this.aaTemp.strTargetAppName := "DirectoryOpus"
 			else if WindowIsTotalCommander(g_strTargetClass) and (o_FileManagers.P_intActiveFileManager = 3)
@@ -40016,7 +40065,7 @@ class Container
 				if ((this.aaTemp.strOpenFavoriteLabel = "OpenFavoriteFromGroup" or this.AA.oParentMenu.AA.blnGroupInMenu)
 					and this.AA.oParentMenu.AA.strGroupRestoreWithExplorerOrOther = "Windows Explorer")
 					this.aaTemp.strTargetAppName := "Explorer"
-				else if InStr("Desktop|Dialog|Console|Unknown", this.aaTemp.strTargetAppName) ; these targets cannot launch in a new window
+				else if InStr("Desktop|Dialog|Treeview|Console|Unknown", this.aaTemp.strTargetAppName) ; these targets cannot launch in a new window
 					or (o_FileManagers.P_intActiveFileManager > 1) ; use file managers DirectoryOpus, TotalCommander or QAPconnect
 					if (o_FileManagers.P_intActiveFileManager = 2)
 						this.aaTemp.strTargetAppName := "DirectoryOpus"
