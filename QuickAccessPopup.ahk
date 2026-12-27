@@ -31,7 +31,27 @@ limitations under the License.
 HISTORY
 =======
 
-Version: 12.5.2.9.1 (2026-12-##) 
+Version BETA: 12.5.2.9.1 (2026-12-##)
+ 
+Synchronize tasks with Google Tasks
+- synchronize your QAP tasks with Google Tasks, in both directions, to see them on your phone or in Gmail and mark them as done there
+- new "Sync Google Tasks" dialog box (in the "Tools" menu, in the "Manage tasks" dialog box or as a QAP feature) to connect QAP to your Google account in your web browser; QAP has access to your tasks only, not to your emails, calendar or files
+- select the Google Tasks lists to synchronize (none by default); lists are associated with the QAP task categories having the same name
+- task name, due date, notes, category and completed status are synchronized; other task properties (due time, start date, etc.) stay in QAP only
+- tasks imported from Google Tasks are added to the "Google Tasks" menu, in a submenu for each list; you can move them to other menus
+- if a task is changed on both sides, the most recent change is kept and the replaced value is saved in a log file
+- deleting a task in QAP does not delete it in Google Tasks; a task deleted in Google Tasks is removed from QAP only if it has no items
+- tasks in shared menus and tasks without the command "Mark as done" are not sent to Google Tasks
+- the first synchronization shows a summary and asks for your confirmation
+- see: https://www.quickaccesspopup.com/tasks-syncing/
+ 
+Google Tasks options
+- synchronize automatically every hour and after changing favorites (checked by default)
+- include the list of the favorites location in each task in the Google Tasks notes (unchecked by default)
+- add the command "Open in Google Tasks" to the menu of synchronized tasks (unchecked by default)
+ 
+Manage tasks
+- new "Follow" and "Unfollow" commands to choose the tasks to synchronize with Google Tasks
 
 Version: 12.5.2 (2026-12-27)
  
