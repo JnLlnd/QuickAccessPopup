@@ -31,7 +31,7 @@ limitations under the License.
 HISTORY
 =======
 
-Version BETA: 12.5.2.9.1 (2026-12-##)
+Version BETA: 12.5.2.9.1 (2026-12-28)
  
 Synchronize tasks with Google Tasks
 - synchronize your QAP tasks with Google Tasks, in both directions, to see them on your phone or in Gmail and mark them as done there
