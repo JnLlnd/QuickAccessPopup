@@ -20,7 +20,7 @@ Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
 
-    http://www.apache.org/licenses/LICENSE-2.0
+http://www.apache.org/licenses/LICENSE-2.0
 
 Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
@@ -31,6 +31,15 @@ limitations under the License.
 HISTORY
 =======
 
+Version BETA: 12.5.2.9.2 (2026-12-29)
+- merge Adaptative menu bug fix in v12.5.2.1 in this beta branch
+ 
+Version: 12.5.2.1 (2026-12-29)
+ 
+Bug fixes
+- fix the "Adaptive menu conditions" box not displayed in the favorites of a menu after enabling its "Adaptive menu" checkbox, until favorites are saved; thanks to RainrooM for reporting this bug
+- fix adaptive menu conditions not saved when adding a new favorite to an adaptive menu, or when moving a favorite from a regular menu to an adaptive menu in the "Edit" dialog box
+ 
 Version BETA: 12.5.2.9.1 (2026-12-28)
  
 Synchronize tasks with Google Tasks
@@ -54,12 +63,6 @@ Google Tasks options
 Manage tasks
 - new "Follow" and "Unfollow" commands to choose the tasks to synchronize with Google Tasks
 
-Version: 12.5.2.1 (2026-12-29)
- 
-Bug fixes
-- fix the "Adaptive menu conditions" box not displayed in the favorites of a menu after enabling its "Adaptive menu" checkbox, until favorites are saved; thanks to RainrooM for reporting this bug
-- fix adaptive menu conditions not saved when adding a new favorite to an adaptive menu, or when moving a favorite from a regular menu to an adaptive menu in the "Edit" dialog box
- 
 Version: 12.5.2 (2026-12-27)
  
 Memory leak fixed (update recommended)
@@ -6040,7 +6043,7 @@ arrVar	refactror pseudo-array to simple array
 ; Doc: http://fincs.ahk4.net/Ahk2ExeDirectives.htm
 ; Note: prefix comma with `
 
-;@Ahk2Exe-SetVersion 12.5.2.9.1
+;@Ahk2Exe-SetVersion 12.5.2.9.2
 ;@Ahk2Exe-SetName Quick Access Popup
 ;@Ahk2Exe-SetDescription Quick Access Popup (Windows launcher)
 ;@Ahk2Exe-SetOrigFilename QuickAccessPopup.exe
@@ -6110,7 +6113,7 @@ OnExit, CleanUpBeforeExit ; must be positioned before InitFileInstall to ensure 
 ;---------------------------------
 ; Version global variables
 
-global g_strCurrentVersion := "12.5.2.9.1" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
+global g_strCurrentVersion := "12.5.2.9.2" ; "major.minor.bugs" or "major.minor.beta.release", currently support up to 5 levels (1.2.3.4.5)
 global g_strCurrentBranch := "beta" ; "prod", "beta" or "alpha", always lowercase for filename
 global g_strAppVersion := "v" . g_strCurrentVersion . (g_strCurrentBranch <> "prod" ? " " . g_strCurrentBranch : "")
 global g_strJLiconsVersion := "1.7"
