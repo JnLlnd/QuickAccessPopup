@@ -54,6 +54,12 @@ Google Tasks options
 Manage tasks
 - new "Follow" and "Unfollow" commands to choose the tasks to synchronize with Google Tasks
 
+Version: 12.5.2.1 (2026-12-29)
+ 
+Bug fixes
+- fix the "Adaptive menu conditions" box not displayed in the favorites of a menu after enabling its "Adaptive menu" checkbox, until favorites are saved; thanks to RainrooM for reporting this bug
+- fix adaptive menu conditions not saved when adding a new favorite to an adaptive menu, or when moving a favorite from a regular menu to an adaptive menu in the "Edit" dialog box
+ 
 Version: 12.5.2 (2026-12-27)
  
 Memory leak fixed (update recommended)
@@ -19513,7 +19519,10 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 		o_EditedFavorite.AA.blnQCECommandPasteAfter := f_blnQCECommandPasteAfter
 	}
 	else if InStrFavoriteType("Menu|External|Task", o_EditedFavorite.AA.strFavoriteType)
+	{
 		o_EditedFavorite.AA.strFavoriteLaunchWith := f_blnIsAdaptiveMenu ; contains the Adaptive menu boolean value
+		o_EditedFavorite.AA.oSubMenu.AA.blnIsAdaptiveMenu := f_blnIsAdaptiveMenu ; to show conditions in items of this menu before favorites are saved and reloaded
+	}
 	else if (o_EditedFavorite.AA.strFavoriteType = "Text")
 		o_EditedFavorite.AA.strFavoriteLaunchWith := (f_blnFavoriteTextGreyOut ? 1 : "") ; contains the grey out boolean value (empty if unchecked)
 	else
@@ -19535,7 +19544,7 @@ if !InStr("|GuiMoveOneFavoriteSave|GuiCopyOneFavoriteSave|", "|" . strThisLabel 
 			o_EditedFavorite.AA.intFavoriteOpenSubFolder := 0
 	}
 	
-	if (o_EditedFavoriteMenu.AA.blnIsAdaptiveMenu)
+	if (o_Containers.AA[strDestinationMenu].AA.blnIsAdaptiveMenu) ; use destination menu because o_EditedFavoriteMenu is empty for a new favorite or is the original menu if favorite is moved
 		o_EditedFavorite.AA.strAdaptiveMenuConditions := OptionsListCleanup(f_strAdaptiveMenuConditions)
 		
 	o_EditedFavorite.AA.strFavoriteGroupRestoreOptions := (o_EditedFavorite.AA.oParentMenu.AA.strMenuType = "Group"
